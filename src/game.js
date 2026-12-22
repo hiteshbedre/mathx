@@ -1,0 +1,503 @@
+import {
+  applyAnswer,
+  chooseMission,
+  generateAdditionProblem,
+  getAccuracy,
+  getDifficulty,
+  getFeedback,
+  getMissionProgress,
+  getRank,
+  getRankProgress,
+  getShipSize,
+  getViewportProfile
+} from "./gameLogic.js";
+
+const STORAGE_KEY = "mathx.localBests.v1";
+const CLEAR_ANIMATION_MS = 520;
+const GAME_OVER_RATIO = 0.85;
+
+const elements = {
+  playfield: document.querySelector("#playfield"),
+  startOverlay: document.querySelector("#startOverlay"),
+  gameOverOverlay: document.querySelector("#gameOverOverlay"),
+  startButton: document.querySelector("#startButton"),
+  restartButton: document.querySelector("#restartButton"),
+  pauseButton: document.querySelector("#pauseButton"),
+  answerDisplay: document.querySelector("#answerDisplay"),
+  score: document.querySelector("#scoreValue"),
+  streak: document.querySelector("#streakValue"),
+  best: document.querySelector("#bestValue"),
+  rank: document.querySelector("#rankLabel"),
+  active: document.querySelector("#activeValue"),
+  accuracy: document.querySelector("#accuracyValue"),
+  rankMeter: document.querySelector("#rankMeter"),
+  missionText: document.querySelector("#missionText"),
+  missionProgress: document.querySelector("#missionProgress"),
+  dangerFill: document.querySelector("#dangerFill"),
+  toast: document.querySelector("#toast"),
+  endTitle: document.querySelector("#endTitle"),
+  endScore: document.querySelector("#endScore"),
+  endStreak: document.querySelector("#endStreak"),
+  endAccuracy: document.querySelector("#endAccuracy"),
+  clearButton: document.querySelector("#clearButton"),
+  submitButton: document.querySelector("#submitButton")
+};
+
+let animationId = null;
+let shipId = 1;
+let inputValue = "";
+let toastTimer = null;
+let state = createInitialState();
+let bests = loadBests();
+
+function createInitialState() {
+  const now = performance.now();
+
+  return {
+    status: "idle",
+    now,
+    startTime: now,
+    lastFrame: now,
+    lastSpawn: 0,
+    score: 0,
+    streak: 0,
+    bestStreak: 0,
+    clears: 0,
+    attempts: 0,
+    saves: 0,
+    lastCombo: 0,
+    completedMissions: 0,
+    mission: chooseMission(0),
+    ships: []
+  };
+}
+
+function loadBests() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? { score: 0, streak: 0, accuracy: 0 };
+  } catch {
+    return { score: 0, streak: 0, accuracy: 0 };
+  }
+}
+
+function saveBests() {
+  const accuracy = getAccuracy(state.clears, state.attempts);
+  bests = {
+    score: Math.max(bests.score, state.score),
+    streak: Math.max(bests.streak, state.bestStreak),
+    accuracy: Math.max(bests.accuracy, accuracy)
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(bests));
+}
+
+function startGame() {
+  state = createInitialState();
+  shipId = 1;
+  inputValue = "";
+  state.status = "running";
+  elements.playfield.innerHTML = "";
+  elements.startOverlay.classList.add("hidden");
+  elements.gameOverOverlay.classList.add("hidden");
+  updateAnswerDisplay();
+  updateHud();
+  spawnShip();
+  if (animationId) cancelAnimationFrame(animationId);
+  state.lastFrame = performance.now();
+  animationId = requestAnimationFrame(tick);
+}
+
+function endGame(reason = "overload") {
+  if (state.status === "ended") return;
+  state.status = "ended";
+  saveBests();
+  if (animationId) cancelAnimationFrame(animationId);
+
+  elements.endTitle.textContent = reason === "giant" ? "That ship filled the sky." : "The sky got crowded.";
+  elements.endScore.textContent = String(state.score);
+  elements.endStreak.textContent = String(state.bestStreak);
+  elements.endAccuracy.textContent = `${getAccuracy(state.clears, state.attempts)}%`;
+  elements.gameOverOverlay.classList.remove("hidden");
+  updateHud();
+}
+
+function togglePause() {
+  if (state.status === "idle") return;
+  if (state.status === "ended") {
+    startGame();
+    return;
+  }
+
+  state.status = state.status === "paused" ? "running" : "paused";
+  elements.pauseButton.setAttribute("aria-label", state.status === "paused" ? "Resume game" : "Pause game");
+  elements.pauseButton.title = state.status === "paused" ? "Resume" : "Pause";
+  elements.pauseButton.querySelector("span").textContent = state.status === "paused" ? "▶" : "II";
+
+  if (state.status === "running") {
+    state.lastFrame = performance.now();
+    animationId = requestAnimationFrame(tick);
+    showToast("Back in orbit");
+  } else {
+    if (animationId) cancelAnimationFrame(animationId);
+    showToast("Paused");
+  }
+}
+
+function tick(now) {
+  if (state.status !== "running") return;
+
+  const delta = Math.min(48, now - state.lastFrame);
+  state.now = now;
+  state.lastFrame = now;
+
+  const field = getFieldMetrics();
+  const profile = getViewportProfile(field.width);
+  const difficulty = getDifficulty(state.clears, state.streak, getElapsedSeconds(now), state.score);
+  const activeShips = state.ships.filter((ship) => ship.state === "active");
+
+  if (
+    now - state.lastSpawn > difficulty.spawnMs &&
+    activeShips.length < Math.min(profile.overload - 1, difficulty.targetActive)
+  ) {
+    spawnShip();
+  }
+
+  state.ships = state.ships
+    .map((ship) => updateShip(ship, delta, difficulty, field))
+    .filter((ship) => ship.state !== "removed");
+
+  renderShips();
+  checkGameOver(profile);
+  updateHud();
+
+  animationId = requestAnimationFrame(tick);
+}
+
+function updateShip(ship, delta, difficulty, field) {
+  if (ship.state === "clearing") {
+    if (state.now - ship.clearedAt > CLEAR_ANIMATION_MS) {
+      ship.element?.remove();
+      return { ...ship, state: "removed" };
+    }
+    return ship;
+  }
+
+  const seconds = delta / 1000;
+  const nextX = ship.x + ship.vx * seconds;
+  const wave = Math.sin((state.now + ship.phase) / 820) * ship.drift;
+  let vx = ship.vx;
+  let x = nextX;
+
+  if (nextX < 8 || nextX + ship.size > field.width - 8) {
+    vx = -vx;
+    x = Math.max(8, Math.min(field.width - ship.size - 8, nextX));
+  }
+
+  return {
+    ...ship,
+    x,
+    y: ship.baseY + wave,
+    vx,
+    size: ship.size + difficulty.growthPerSecond * seconds,
+    bumped: false
+  };
+}
+
+function spawnShip() {
+  const field = getFieldMetrics();
+  if (field.width <= 0 || field.height <= 0) return;
+
+  const profile = getViewportProfile(field.width);
+  const difficulty = getDifficulty(state.clears, state.streak, getElapsedSeconds(state.now), state.score);
+  const activeAnswers = state.ships.filter((ship) => ship.state === "active").map((ship) => ship.answer);
+  const problem = generateAdditionProblem(difficulty, activeAnswers);
+  const size = getShipSize(difficulty, profile);
+  const lanes = Math.max(3, Math.floor(field.height / 92));
+  const lane = Math.floor(Math.random() * lanes);
+  const baseY = 20 + lane * Math.max(64, (field.height - 80) / lanes);
+  const fromLeft = Math.random() > 0.5;
+  const x = fromLeft ? -size * 0.2 : field.width - size * 0.8;
+  const vx = (fromLeft ? 1 : -1) * (difficulty.speed + Math.random() * 18);
+  const dangerSize = Math.min(field.width, field.height) * GAME_OVER_RATIO;
+  const element = document.createElement("div");
+  const trail = document.createElement("span");
+  const hull = document.createElement("span");
+  const finTop = document.createElement("span");
+  const finBottom = document.createElement("span");
+  const window = document.createElement("span");
+  const lockRing = document.createElement("span");
+  const problemLabel = document.createElement("span");
+
+  element.className = "ship";
+  element.setAttribute("aria-label", `Spacecraft problem ${problem.text}`);
+  trail.className = "ship-trail";
+  hull.className = "ship-hull";
+  finTop.className = "ship-fin ship-fin-top";
+  finBottom.className = "ship-fin ship-fin-bottom";
+  window.className = "ship-window";
+  lockRing.className = "lock-ring";
+  problemLabel.className = "ship-problem";
+  problemLabel.textContent = problem.text;
+  element.appendChild(trail);
+  element.appendChild(finTop);
+  element.appendChild(finBottom);
+  element.appendChild(hull);
+  element.appendChild(window);
+  element.appendChild(lockRing);
+  element.appendChild(problemLabel);
+  elements.playfield.appendChild(element);
+
+  state.ships.push({
+    id: shipId++,
+    ...problem,
+    x,
+    y: baseY,
+    baseY,
+    vx,
+    drift: 8 + Math.random() * 16,
+    phase: Math.random() * 1000,
+    size,
+    startSize: size,
+    dangerSize,
+    state: "active",
+    element,
+    clearedAt: 0,
+    bumped: false
+  });
+
+  state.lastSpawn = state.now;
+}
+
+function renderShips() {
+  for (const ship of state.ships) {
+    if (!ship.element || ship.state === "removed") continue;
+
+    const dangerRatio = ship.size / ship.dangerSize;
+    const isLocked = hasInputAnswer() && ship.state === "active" && ship.answer === Number(inputValue);
+    const tilt = Math.max(-9, Math.min(9, ship.vx / 5));
+
+    ship.element.style.setProperty("--x", `${ship.x}px`);
+    ship.element.style.setProperty("--y", `${ship.y}px`);
+    ship.element.style.setProperty("--size", `${ship.size}px`);
+    ship.element.style.setProperty("--scale", ship.state === "clearing" ? "1" : "1");
+    ship.element.style.setProperty("--tilt", `${tilt}deg`);
+    ship.element.style.setProperty("--dir", ship.vx >= 0 ? "1" : "-1");
+    ship.element.classList.toggle("clearing", ship.state === "clearing");
+    ship.element.classList.toggle("danger", dangerRatio > 0.68);
+    ship.element.classList.toggle("locked", isLocked);
+    ship.element.classList.toggle("moving-left", ship.vx < 0);
+
+    if (ship.bumped) {
+      ship.element.classList.remove("wrong-pulse");
+      void ship.element.offsetWidth;
+      ship.element.classList.add("wrong-pulse");
+    }
+  }
+}
+
+function checkGameOver(profile) {
+  const activeShips = state.ships.filter((ship) => ship.state === "active");
+  if (activeShips.length >= profile.overload) {
+    endGame("overload");
+    return;
+  }
+
+  if (activeShips.some((ship) => ship.size >= ship.dangerSize)) {
+    endGame("giant");
+  }
+}
+
+function submitAnswer() {
+  if (state.status === "idle") {
+    startGame();
+    return;
+  }
+
+  if (state.status !== "running" || inputValue.length === 0) return;
+
+  const answer = Number(inputValue);
+  const beforeShips = state.ships;
+  const matches = beforeShips.filter((ship) => ship.state === "active" && ship.answer === answer);
+  const closeSave = matches.some((ship) => ship.size / ship.dangerSize >= 0.72);
+
+  markClearingShips(matches, closeSave);
+  state = applyAnswer(state, answer);
+  inputValue = "";
+
+  const progress = getMissionProgress(state.mission, state);
+  const missionComplete = progress >= state.mission.target;
+  showToast(getFeedback({ matches: matches.length, closeSave, missionComplete }));
+  showClearRewards(matches, closeSave);
+
+  if (missionComplete) {
+    state.completedMissions += 1;
+    state.mission = chooseMission(state.completedMissions);
+  }
+
+  updateAnswerDisplay();
+  updateHud();
+}
+
+function appendDigit(digit) {
+  if (state.status === "idle") {
+    elements.startOverlay.classList.add("hidden");
+    startGame();
+  }
+
+  if (state.status !== "running") return;
+  inputValue = `${inputValue}${digit}`.slice(0, 3).replace(/^0+(?=\d)/, "");
+  updateAnswerDisplay();
+  updateLockOn();
+}
+
+function clearInput() {
+  inputValue = "";
+  updateAnswerDisplay();
+  updateLockOn();
+}
+
+function updateAnswerDisplay() {
+  elements.answerDisplay.textContent = inputValue || "0";
+  elements.answerDisplay.classList.toggle("has-lock", getLockedShips().length > 0);
+}
+
+function hasInputAnswer() {
+  return inputValue.length > 0;
+}
+
+function getLockedShips() {
+  if (!hasInputAnswer()) return [];
+  const answer = Number(inputValue);
+  return state.ships.filter((ship) => ship.state === "active" && ship.answer === answer);
+}
+
+function updateLockOn() {
+  const lockedIds = new Set(getLockedShips().map((ship) => ship.id));
+
+  for (const ship of state.ships) {
+    if (!ship.element) continue;
+    ship.element.classList.toggle("locked", lockedIds.has(ship.id));
+  }
+}
+
+function markClearingShips(matches, closeSave) {
+  for (const ship of matches) {
+    ship.element?.classList.toggle("combo-clear", matches.length > 1);
+    ship.element?.classList.toggle("close-save", closeSave);
+  }
+}
+
+function showClearRewards(matches, closeSave) {
+  if (matches.length === 0) return;
+
+  for (const ship of matches) {
+    createScoreChip("+4", ship.x + ship.size * 0.52, ship.y + ship.size * 0.2, "single");
+  }
+
+  if (matches.length > 1) {
+    const center = matches.reduce(
+      (point, ship) => ({
+        x: point.x + ship.x + ship.size * 0.5,
+        y: point.y + ship.y + ship.size * 0.18
+      }),
+      { x: 0, y: 0 }
+    );
+
+    createScoreChip(`+${matches.length * 4} combo`, center.x / matches.length, center.y / matches.length, "combo");
+  }
+
+  if (closeSave) {
+    const ship = matches.reduce((largest, candidate) =>
+      candidate.size / candidate.dangerSize > largest.size / largest.dangerSize ? candidate : largest
+    );
+    createScoreChip("close save", ship.x + ship.size * 0.45, ship.y - 12, "save");
+  }
+}
+
+function createScoreChip(text, x, y, variant = "single") {
+  const chip = document.createElement("span");
+  chip.className = `score-chip ${variant}`;
+  chip.textContent = text;
+  chip.style.left = `${x}px`;
+  chip.style.top = `${y}px`;
+  elements.playfield.appendChild(chip);
+  chip.addEventListener("animationend", () => chip.remove(), { once: true });
+}
+
+function updateHud() {
+  const activeShips = state.ships.filter((ship) => ship.state === "active");
+  const largestDanger = activeShips.reduce((max, ship) => Math.max(max, ship.size / ship.dangerSize), 0);
+  const missionProgress = Math.min(getMissionProgress(state.mission, state), state.mission.target);
+
+  elements.score.textContent = String(state.score);
+  elements.streak.textContent = String(state.streak);
+  elements.best.textContent = String(Math.max(bests.score, state.score));
+  elements.rank.textContent = getRank(state.score);
+  elements.active.textContent = String(activeShips.length);
+  elements.accuracy.textContent = `${getAccuracy(state.clears, state.attempts)}%`;
+  elements.rankMeter.style.width = `${getRankProgress(state.score)}%`;
+  elements.missionText.textContent = state.mission.text;
+  elements.missionProgress.textContent = `${missionProgress}/${state.mission.target}`;
+  elements.dangerFill.style.width = `${Math.min(100, Math.round(largestDanger * 100))}%`;
+  document.documentElement.style.setProperty("--star-shift", `${(state.now / 90) % 92}px`);
+}
+
+function showToast(message) {
+  clearTimeout(toastTimer);
+  elements.toast.textContent = message;
+  elements.toast.classList.remove("show");
+  void elements.toast.offsetWidth;
+  elements.toast.classList.add("show");
+  toastTimer = setTimeout(() => elements.toast.classList.remove("show"), 960);
+}
+
+function getFieldMetrics() {
+  const rect = elements.playfield.getBoundingClientRect();
+  return {
+    width: rect.width,
+    height: rect.height
+  };
+}
+
+function getElapsedSeconds(now = state.now) {
+  return Math.max(0, (now - state.startTime) / 1000);
+}
+
+function handleKeydown(event) {
+  if (event.key >= "0" && event.key <= "9") {
+    appendDigit(event.key);
+    return;
+  }
+
+  if (event.key === "Enter") {
+    submitAnswer();
+    return;
+  }
+
+  if (event.key === "Backspace") {
+    inputValue = inputValue.slice(0, -1);
+    updateAnswerDisplay();
+    return;
+  }
+
+  if (event.key.toLowerCase() === "p") {
+    togglePause();
+  }
+}
+
+document.querySelectorAll("[data-digit]").forEach((button) => {
+  button.addEventListener("click", () => appendDigit(button.dataset.digit));
+});
+
+elements.startButton.addEventListener("click", startGame);
+elements.restartButton.addEventListener("click", startGame);
+elements.pauseButton.addEventListener("click", togglePause);
+elements.clearButton.addEventListener("click", clearInput);
+elements.submitButton.addEventListener("click", submitAnswer);
+window.addEventListener("keydown", handleKeydown);
+window.addEventListener("resize", () => {
+  for (const ship of state.ships) {
+    ship.dangerSize = Math.min(getFieldMetrics().width, getFieldMetrics().height) * GAME_OVER_RATIO;
+  }
+});
+
+updateHud();

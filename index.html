@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="MathX is a neon space addition game where quick answers clear growing spacecraft."
+    />
+    <title>MathX</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="game-shell" aria-label="MathX neon addition game">
+      <section class="stage-wrap" aria-label="Game field">
+        <div class="starfield" aria-hidden="true"></div>
+
+        <header class="hud" aria-label="Game status">
+          <div class="brand-lockup">
+            <span class="brand-mark" aria-hidden="true">M</span>
+            <div>
+              <h1>MathX</h1>
+              <p id="rankLabel">Cadet</p>
+            </div>
+          </div>
+
+          <div class="stat-strip">
+            <div class="stat">
+              <span>Score</span>
+              <strong id="scoreValue">0</strong>
+            </div>
+            <div class="stat">
+              <span>Streak</span>
+              <strong id="streakValue">0</strong>
+            </div>
+            <div class="stat">
+              <span>Best</span>
+              <strong id="bestValue">0</strong>
+            </div>
+          </div>
+        </header>
+
+        <div id="playfield" class="playfield" aria-label="Active spacecraft area"></div>
+
+        <div class="danger-rail" aria-hidden="true">
+          <div id="dangerFill" class="danger-fill"></div>
+        </div>
+
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+        <section id="startOverlay" class="overlay">
+          <div class="launch-panel">
+            <p class="mission-kicker">Neon addition arcade</p>
+            <h2>Clear ships before they fill the sky.</h2>
+            <p>
+              Type the answer or tap the number pad. Every ship with that answer drops at once.
+            </p>
+            <button id="startButton" class="primary-action" type="button">Start run</button>
+          </div>
+        </section>
+
+        <section id="gameOverOverlay" class="overlay hidden">
+          <div class="launch-panel">
+            <p class="mission-kicker">Run complete</p>
+            <h2 id="endTitle">Great flight.</h2>
+            <dl class="end-stats">
+              <div>
+                <dt>Score</dt>
+                <dd id="endScore">0</dd>
+              </div>
+              <div>
+                <dt>Best streak</dt>
+                <dd id="endStreak">0</dd>
+              </div>
+              <div>
+                <dt>Accuracy</dt>
+                <dd id="endAccuracy">100%</dd>
+              </div>
+            </dl>
+            <button id="restartButton" class="primary-action" type="button">Fly again</button>
+          </div>
+        </section>
+      </section>
+
+      <aside class="control-deck" aria-label="Answer controls">
+        <section class="answer-console">
+          <div class="console-top">
+            <div>
+              <p class="console-label">Answer</p>
+              <output id="answerDisplay" class="answer-display" aria-live="polite">0</output>
+            </div>
+            <button id="pauseButton" class="icon-button" type="button" aria-label="Pause game" title="Pause">
+              <span aria-hidden="true">II</span>
+            </button>
+          </div>
+
+          <div class="mission-panel">
+            <span id="missionIcon" aria-hidden="true">✦</span>
+            <p id="missionText">Clear 5 ships</p>
+            <strong id="missionProgress">0/5</strong>
+          </div>
+
+          <div class="keypad" aria-label="Number pad">
+            <button type="button" data-digit="1">1</button>
+            <button type="button" data-digit="2">2</button>
+            <button type="button" data-digit="3">3</button>
+            <button type="button" data-digit="4">4</button>
+            <button type="button" data-digit="5">5</button>
+            <button type="button" data-digit="6">6</button>
+            <button type="button" data-digit="7">7</button>
+            <button type="button" data-digit="8">8</button>
+            <button type="button" data-digit="9">9</button>
+            <button type="button" id="clearButton" class="utility-key">Clear</button>
+            <button type="button" data-digit="0">0</button>
+            <button type="button" id="submitButton" class="submit-key">Go</button>
+          </div>
+        </section>
+
+        <section class="progress-deck" aria-label="Progress">
+          <div class="progress-row">
+            <span>Rank</span>
+            <div class="meter"><i id="rankMeter"></i></div>
+          </div>
+          <div class="progress-row">
+            <span>Accuracy</span>
+            <strong id="accuracyValue">100%</strong>
+          </div>
+          <div class="progress-row">
+            <span>Ships</span>
+            <strong id="activeValue">0</strong>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <script type="module" src="./src/game.js"></script>
+  </body>
+</html>
