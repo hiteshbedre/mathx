@@ -332,13 +332,33 @@ export function chooseBestSpokenAnswerCandidate(candidates, activeAnswers = []) 
   }, null);
 }
 
-export function getMatchingSpokenAnswers(answers, activeAnswers = []) {
+export function getMatchingSpokenAnswers(answers, activeAnswers = [], previousAnswer = null) {
   const activeAnswerSet = new Set(activeAnswers);
   const seenAnswers = new Set();
-
-  return answers.filter((answer) => {
+  const exactMatches = answers.filter((answer) => {
     if (!activeAnswerSet.has(answer) || seenAnswers.has(answer)) return false;
     seenAnswers.add(answer);
     return true;
   });
+
+  if (exactMatches.length > 0 || previousAnswer === null) return exactMatches;
+
+  const previousText = String(previousAnswer);
+  const suffixMatches = [];
+
+  for (const answer of answers) {
+    const answerText = String(answer);
+    if (answerText.length <= previousText.length || !answerText.startsWith(previousText)) continue;
+
+    const suffixText = answerText.slice(previousText.length);
+    const suffixDigits = suffixText.split("").map(Number).filter((digit) => Number.isInteger(digit));
+
+    for (const digit of suffixDigits) {
+      if (!activeAnswerSet.has(digit) || seenAnswers.has(digit)) continue;
+      seenAnswers.add(digit);
+      suffixMatches.push(digit);
+    }
+  }
+
+  return suffixMatches;
 }

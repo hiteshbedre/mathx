@@ -13,7 +13,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-15";
+} from "./gameLogic.js?v=mobile-ui-16";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -76,6 +76,8 @@ let pendingVoiceAnswers = [];
 let voiceQueueTimer = null;
 let lastVoiceCandidates = [];
 let lastSelectedVoiceCandidate = null;
+let lastVoiceSubmittedAnswer = null;
+let lastVoiceSubmittedAt = 0;
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
@@ -274,6 +276,8 @@ function startGame(mode = inputMode) {
   shouldAutoListen = false;
   clearVoiceAnswerQueue();
   pendingVoiceAnswers = [];
+  lastVoiceSubmittedAnswer = null;
+  lastVoiceSubmittedAt = 0;
   state = createInitialState();
   shipId = 1;
   inputValue = "";
@@ -648,6 +652,8 @@ function createRecognition() {
   recognition.addEventListener("start", () => {
     isListening = true;
     pendingVoiceAnswers = [];
+    clearVoiceInputPreview();
+    elements.voiceFallbackInput.value = "";
     elements.voiceStatus.textContent = "Listening";
     updateInputModeUi();
   });
@@ -662,7 +668,11 @@ function createRecognition() {
       return;
     }
 
-    const matchingAnswers = getMatchingSpokenAnswers(bestMatch.answers, getActiveAnswers());
+    const matchingAnswers = getMatchingSpokenAnswers(
+      bestMatch.answers,
+      getActiveAnswers(),
+      getRecentVoiceSubmittedAnswer()
+    );
     pendingVoiceAnswers = matchingAnswers;
     if (matchingAnswers.length > 0) {
       inputValue = String(matchingAnswers[0]);
@@ -759,7 +769,7 @@ function toggleVoiceListening() {
 function acceptVoiceAnswers(answers, options = {}) {
   const heardAnswers = answers.filter((answer) => Number.isFinite(answer)).slice(0, 6);
   const queuedAnswers = options.requireActiveMatch
-    ? getMatchingSpokenAnswers(heardAnswers, getActiveAnswers())
+    ? getMatchingSpokenAnswers(heardAnswers, getActiveAnswers(), getRecentVoiceSubmittedAnswer())
     : heardAnswers;
 
   if (queuedAnswers.length === 0 && heardAnswers.length > 0) {
@@ -786,6 +796,8 @@ function submitNextVoiceAnswer(answers) {
   updateAnswerDisplay();
   updateLockOn();
   submitAnswer();
+  lastVoiceSubmittedAnswer = answer;
+  lastVoiceSubmittedAt = performance.now();
   elements.voiceFallbackInput.value = "";
   elements.voiceStatus.textContent =
     remainingAnswers.length > 0 ? `Submitted ${answer}, next ${remainingAnswers[0]}` : `Submitted ${answer}`;
@@ -807,6 +819,10 @@ function clearVoiceInputPreview() {
   inputValue = "";
   updateAnswerDisplay();
   updateLockOn();
+}
+
+function getRecentVoiceSubmittedAnswer() {
+  return performance.now() - lastVoiceSubmittedAt < 3200 ? lastVoiceSubmittedAnswer : null;
 }
 
 function handleVoiceFallbackInput() {

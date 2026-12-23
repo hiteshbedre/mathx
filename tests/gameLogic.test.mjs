@@ -186,3 +186,9 @@ test("voice input filters submissions to visible target answers", () => {
   assert.deepEqual(getMatchingSpokenAnswers([18], [1, 8]), []);
   assert.deepEqual(getMatchingSpokenAnswers([6, 6, 10], [6, 10]), [6, 10]);
 });
+
+test("voice input replaces previous answer when speech appends digits", () => {
+  assert.deepEqual(getMatchingSpokenAnswers([57], [7], 5), [7]);
+  assert.deepEqual(getMatchingSpokenAnswers([579], [9], 57), [9]);
+  assert.deepEqual(getMatchingSpokenAnswers([18], [18], 1), [18]);
+});
