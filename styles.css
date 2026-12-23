@@ -1033,9 +1033,10 @@ button:focus-visible {
   }
 
   .hud {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 6px;
+    align-items: center;
+    flex-direction: row;
+    gap: 8px;
+    justify-content: space-between;
     padding: 8px;
   }
 
@@ -1059,13 +1060,18 @@ button:focus-visible {
   }
 
   .stat-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    width: 100%;
+    grid-template-columns: minmax(88px, 1fr);
+    width: auto;
     min-width: 0;
-    gap: 4px;
+    gap: 0;
+  }
+
+  .stat-strip .stat:not(:first-child) {
+    display: none;
   }
 
   .stat {
+    min-width: 88px;
     padding: 5px 7px;
     border-radius: 7px;
   }
@@ -1080,7 +1086,7 @@ button:focus-visible {
   }
 
   .playfield {
-    inset-top: 96px;
+    top: 58px;
   }
 
   .ship {
