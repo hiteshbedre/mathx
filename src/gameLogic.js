@@ -165,16 +165,23 @@ export function getFeedback({ matches, closeSave = false, missionComplete = fals
 const DIGIT_WORDS = {
   zero: 0,
   oh: 0,
+  won: 1,
   one: 1,
+  to: 2,
   two: 2,
   too: 2,
+  tree: 3,
   three: 3,
+  fore: 4,
   four: 4,
   for: 4,
   five: 5,
+  sicks: 6,
   six: 6,
   seven: 7,
+  ate: 8,
   eight: 8,
+  niner: 9,
   nine: 9
 };
 
@@ -301,4 +308,26 @@ export function extractSpokenAnswers(transcript, maxExpectedAnswer = 100) {
 
 export function extractSpokenNumber(transcript, maxExpectedAnswer = 100) {
   return extractSpokenAnswers(transcript, maxExpectedAnswer)[0] ?? null;
+}
+
+export function chooseBestSpokenAnswerCandidate(candidates, activeAnswers = []) {
+  const activeAnswerSet = new Set(activeAnswers);
+
+  return candidates.reduce((best, candidate, index) => {
+    if (!candidate.answers?.length) return best;
+
+    const activeHits = candidate.answers.filter((answer) => activeAnswerSet.has(answer)).length;
+    const firstAnswerHit = activeAnswerSet.has(candidate.answers[0]) ? 1 : 0;
+    const confidence = Number.isFinite(candidate.confidence) ? candidate.confidence : 0;
+    const finalBonus = candidate.isFinal ? 0.25 : 0;
+    const score = activeHits * 10 + firstAnswerHit * 2 + confidence + finalBonus;
+    const rankedCandidate = { ...candidate, score, candidateIndex: index };
+
+    if (!best) return rankedCandidate;
+    if (rankedCandidate.score > best.score) return rankedCandidate;
+    if (rankedCandidate.score === best.score && rankedCandidate.candidateIndex < best.candidateIndex) {
+      return rankedCandidate;
+    }
+    return best;
+  }, null);
 }

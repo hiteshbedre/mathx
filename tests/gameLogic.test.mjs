@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   applyAnswer,
+  chooseBestSpokenAnswerCandidate,
   extractSpokenAnswers,
   extractSpokenNumber,
   generateAdditionProblem,
@@ -158,4 +159,23 @@ test("voice input splits repeated answer sequences", () => {
   assert.deepEqual(extractSpokenAnswers("five and nine and four", 10), [5, 9, 4]);
   assert.deepEqual(extractSpokenAnswers("594", 10), [5, 9, 4]);
   assert.deepEqual(extractSpokenAnswers("five nine four", 10), [5, 9, 4]);
+});
+
+test("voice input handles common speech recognition variants", () => {
+  assert.deepEqual(extractSpokenAnswers("to", 10), [2]);
+  assert.deepEqual(extractSpokenAnswers("won ate", 20), [18]);
+  assert.deepEqual(extractSpokenAnswers("fore", 10), [4]);
+});
+
+test("voice input prefers alternatives matching active answers", () => {
+  const selected = chooseBestSpokenAnswerCandidate(
+    [
+      { answers: [1], confidence: 0.96, isFinal: true, transcript: "one" },
+      { answers: [9], confidence: 0.68, isFinal: true, transcript: "nine" }
+    ],
+    [9]
+  );
+
+  assert.equal(selected.transcript, "nine");
+  assert.equal(selected.answers[0], 9);
 });

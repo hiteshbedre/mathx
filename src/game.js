@@ -1,5 +1,6 @@
 import {
   applyAnswer,
+  chooseBestSpokenAnswerCandidate,
   chooseMission,
   extractSpokenAnswers,
   generateAdditionProblem,
@@ -11,7 +12,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-12";
+} from "./gameLogic.js?v=mobile-ui-13";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -44,6 +45,7 @@ const elements = {
   voiceModeButton: document.querySelector("#voiceModeButton"),
   voiceSupportText: document.querySelector("#voiceSupportText"),
   voiceButton: document.querySelector("#voiceButton"),
+  voiceDiagnostics: document.querySelector("#voiceDiagnostics"),
   voiceFallbackInput: document.querySelector("#voiceFallbackInput"),
   voiceKeyboardButton: document.querySelector("#voiceKeyboardButton"),
   voiceStatus: document.querySelector("#voiceStatus"),
@@ -74,6 +76,7 @@ let voiceQueueTimer = null;
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
+const voiceDebugEnabled = new URLSearchParams(window.location.search).has("voiceDebug");
 
 function syncViewportHeight() {
   const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
@@ -281,6 +284,7 @@ function startGame(mode = inputMode) {
   updateInputModeUi();
   updateHud();
   spawnShip();
+  updateVoiceDiagnostics([]);
   if (animationId) cancelAnimationFrame(animationId);
   state.lastFrame = performance.now();
   animationId = requestAnimationFrame(tick);
@@ -620,6 +624,10 @@ function updateInputModeUi() {
   if (!supportsVoiceInput) {
     elements.voiceSupportText.classList.remove("hidden");
   }
+
+  if (voiceDebugEnabled) {
+    elements.voiceDiagnostics.classList.remove("hidden");
+  }
 }
 
 function createRecognition() {
@@ -641,7 +649,8 @@ function createRecognition() {
 
   recognition.addEventListener("result", (event) => {
     const matches = getSpokenAnswerMatches(event);
-    const bestMatch = matches.find((match) => match.answers.length > 0);
+    const bestMatch = chooseBestSpokenAnswerCandidate(matches, getActiveAnswers());
+    updateVoiceDiagnostics(matches, bestMatch);
 
     if (!bestMatch) {
       elements.voiceStatus.textContent = "Say a number";
@@ -788,12 +797,36 @@ function getVoiceMaxExpectedAnswer() {
   return getDifficulty(state.clears, state.streak, getElapsedSeconds(), state.score).sumMax;
 }
 
+function getActiveAnswers() {
+  return state.ships.filter((ship) => ship.state === "active").map((ship) => ship.answer);
+}
+
+function updateVoiceDiagnostics(candidates, selectedCandidate = null) {
+  if (!voiceDebugEnabled) return;
+
+  const activeAnswers = getActiveAnswers();
+  const rows = candidates.slice(0, 6).map((candidate, index) => {
+    const marker = index === selectedCandidate?.candidateIndex ? "*" : "-";
+    const stateLabel = candidate.isFinal ? "final" : "interim";
+    const confidence = `${Math.round((candidate.confidence ?? 0) * 100)}%`;
+    const answers = candidate.answers.length > 0 ? candidate.answers.join(", ") : "none";
+    return `${marker} ${stateLabel} ${confidence}: "${candidate.transcript}" -> ${answers}`;
+  });
+
+  elements.voiceDiagnostics.textContent = [
+    `lang: ${recognition?.lang ?? navigator.language ?? "default"}`,
+    `active: ${activeAnswers.length > 0 ? activeAnswers.join(", ") : "none"}`,
+    ...rows
+  ].join("\n");
+}
+
 function getSpokenAnswerMatches(event) {
   return Array.from(event.results)
     .slice(event.resultIndex)
     .flatMap((result) =>
       Array.from(result).map((alternative) => ({
         answers: extractSpokenAnswers(alternative.transcript, getVoiceMaxExpectedAnswer()),
+        confidence: alternative.confidence,
         isFinal: result.isFinal,
         transcript: alternative.transcript
       }))
@@ -961,4 +994,5 @@ syncViewportHeight();
 syncGameStatus();
 updateSoundButton();
 updateInputModeUi();
+updateVoiceDiagnostics([]);
 updateHud();
