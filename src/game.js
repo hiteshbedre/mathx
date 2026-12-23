@@ -50,6 +50,15 @@ let toastTimer = null;
 let state = createInitialState();
 let bests = loadBests();
 
+function syncViewportHeight() {
+  const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
+  document.documentElement.style.setProperty("--app-height", `${viewportHeight}px`);
+}
+
+function syncGameStatus() {
+  document.body.dataset.gameStatus = state.status;
+}
+
 function createInitialState() {
   const now = performance.now();
 
@@ -95,6 +104,7 @@ function startGame() {
   shipId = 1;
   inputValue = "";
   state.status = "running";
+  syncGameStatus();
   elements.playfield.innerHTML = "";
   elements.startOverlay.classList.add("hidden");
   elements.gameOverOverlay.classList.add("hidden");
@@ -109,6 +119,7 @@ function startGame() {
 function endGame(reason = "overload") {
   if (state.status === "ended") return;
   state.status = "ended";
+  syncGameStatus();
   saveBests();
   if (animationId) cancelAnimationFrame(animationId);
 
@@ -128,6 +139,7 @@ function togglePause() {
   }
 
   state.status = state.status === "paused" ? "running" : "paused";
+  syncGameStatus();
   elements.pauseButton.setAttribute("aria-label", state.status === "paused" ? "Resume game" : "Pause game");
   elements.pauseButton.title = state.status === "paused" ? "Resume" : "Pause";
   elements.pauseButton.querySelector("span").textContent = state.status === "paused" ? "▶" : "II";
@@ -217,7 +229,7 @@ function spawnShip() {
   const fromLeft = Math.random() > 0.5;
   const x = fromLeft ? -size * 0.2 : field.width - size * 0.8;
   const vx = (fromLeft ? 1 : -1) * (difficulty.speed + Math.random() * 18);
-  const dangerSize = Math.min(field.width, field.height) * GAME_OVER_RATIO;
+  const dangerSize = field.width * GAME_OVER_RATIO;
   const element = document.createElement("div");
   const trail = document.createElement("span");
   const hull = document.createElement("span");
@@ -495,9 +507,14 @@ elements.clearButton.addEventListener("click", clearInput);
 elements.submitButton.addEventListener("click", submitAnswer);
 window.addEventListener("keydown", handleKeydown);
 window.addEventListener("resize", () => {
+  syncViewportHeight();
   for (const ship of state.ships) {
-    ship.dangerSize = Math.min(getFieldMetrics().width, getFieldMetrics().height) * GAME_OVER_RATIO;
+    ship.dangerSize = getFieldMetrics().width * GAME_OVER_RATIO;
   }
 });
+window.visualViewport?.addEventListener("resize", syncViewportHeight);
+window.visualViewport?.addEventListener("scroll", syncViewportHeight);
 
+syncViewportHeight();
+syncGameStatus();
 updateHud();
