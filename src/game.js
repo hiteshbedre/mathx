@@ -7,12 +7,13 @@ import {
   getAccuracy,
   getDifficulty,
   getFeedback,
+  getMatchingSpokenAnswers,
   getMissionProgress,
   getRank,
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-13";
+} from "./gameLogic.js?v=mobile-ui-14";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -73,6 +74,8 @@ let isListening = false;
 let shouldAutoListen = false;
 let pendingVoiceAnswers = [];
 let voiceQueueTimer = null;
+let lastVoiceCandidates = [];
+let lastSelectedVoiceCandidate = null;
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
@@ -496,6 +499,7 @@ function spawnShip() {
   });
 
   state.lastSpawn = state.now;
+  updateVoiceDiagnostics();
 }
 
 function renderShips() {
@@ -586,6 +590,7 @@ function submitAnswer() {
 
   updateAnswerDisplay();
   updateHud();
+  updateVoiceDiagnostics();
 }
 
 function appendDigit(digit) {
@@ -657,14 +662,18 @@ function createRecognition() {
       return;
     }
 
-    pendingVoiceAnswers = bestMatch.answers;
-    inputValue = String(bestMatch.answers[0]);
+    const matchingAnswers = getMatchingSpokenAnswers(bestMatch.answers, getActiveAnswers());
+    pendingVoiceAnswers = matchingAnswers;
+    inputValue = String(matchingAnswers[0] ?? bestMatch.answers[0]);
     updateAnswerDisplay();
     updateLockOn();
-    elements.voiceStatus.textContent = `Heard ${bestMatch.answers.join(", ")}`;
+    elements.voiceStatus.textContent =
+      matchingAnswers.length > 0
+        ? `Heard ${matchingAnswers.join(", ")}`
+        : `Heard ${bestMatch.answers.join(", ")}, no target`;
 
     if (bestMatch.isFinal) {
-      acceptVoiceAnswers(bestMatch.answers);
+      acceptVoiceAnswers(bestMatch.answers, { requireActiveMatch: true });
     }
   });
 
@@ -743,8 +752,23 @@ function toggleVoiceListening() {
   startVoiceListening();
 }
 
-function acceptVoiceAnswers(answers) {
-  const queuedAnswers = answers.filter((answer) => Number.isFinite(answer)).slice(0, 6);
+function acceptVoiceAnswers(answers, options = {}) {
+  const heardAnswers = answers.filter((answer) => Number.isFinite(answer)).slice(0, 6);
+  const queuedAnswers = options.requireActiveMatch
+    ? getMatchingSpokenAnswers(heardAnswers, getActiveAnswers())
+    : heardAnswers;
+
+  if (queuedAnswers.length === 0 && heardAnswers.length > 0) {
+    pendingVoiceAnswers = [];
+    clearVoiceAnswerQueue();
+    inputValue = String(heardAnswers[0]);
+    updateAnswerDisplay();
+    updateLockOn();
+    elements.voiceFallbackInput.value = "";
+    elements.voiceStatus.textContent = `Heard ${heardAnswers.join(", ")}, no matching ship`;
+    return;
+  }
+
   if (queuedAnswers.length === 0) return;
 
   pendingVoiceAnswers = [];
@@ -783,7 +807,7 @@ function handleVoiceFallbackInput() {
   const answers = extractSpokenAnswers(elements.voiceFallbackInput.value, getVoiceMaxExpectedAnswer());
   if (answers.length === 0) return;
 
-  acceptVoiceAnswers(answers);
+  acceptVoiceAnswers(answers, { requireActiveMatch: true });
 }
 
 function switchToKeyboardMode() {
@@ -801,9 +825,11 @@ function getActiveAnswers() {
   return state.ships.filter((ship) => ship.state === "active").map((ship) => ship.answer);
 }
 
-function updateVoiceDiagnostics(candidates, selectedCandidate = null) {
+function updateVoiceDiagnostics(candidates = lastVoiceCandidates, selectedCandidate = lastSelectedVoiceCandidate) {
   if (!voiceDebugEnabled) return;
 
+  lastVoiceCandidates = candidates;
+  lastSelectedVoiceCandidate = selectedCandidate;
   const activeAnswers = getActiveAnswers();
   const rows = candidates.slice(0, 6).map((candidate, index) => {
     const marker = index === selectedCandidate?.candidateIndex ? "*" : "-";

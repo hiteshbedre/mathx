@@ -10,6 +10,7 @@ import {
   getDifficulty,
   getRank,
   getRankProgress,
+  getMatchingSpokenAnswers,
   getScoreMathTier,
   getViewportProfile
 } from "../src/gameLogic.js";
@@ -178,4 +179,10 @@ test("voice input prefers alternatives matching active answers", () => {
 
   assert.equal(selected.transcript, "nine");
   assert.equal(selected.answers[0], 9);
+});
+
+test("voice input filters submissions to visible target answers", () => {
+  assert.deepEqual(getMatchingSpokenAnswers([5, 9, 4], [4, 8, 5]), [5, 4]);
+  assert.deepEqual(getMatchingSpokenAnswers([18], [1, 8]), []);
+  assert.deepEqual(getMatchingSpokenAnswers([6, 6, 10], [6, 10]), [6, 10]);
 });

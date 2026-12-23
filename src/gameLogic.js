@@ -331,3 +331,14 @@ export function chooseBestSpokenAnswerCandidate(candidates, activeAnswers = []) 
     return best;
   }, null);
 }
+
+export function getMatchingSpokenAnswers(answers, activeAnswers = []) {
+  const activeAnswerSet = new Set(activeAnswers);
+  const seenAnswers = new Set();
+
+  return answers.filter((answer) => {
+    if (!activeAnswerSet.has(answer) || seenAnswers.has(answer)) return false;
+    seenAnswers.add(answer);
+    return true;
+  });
+}
