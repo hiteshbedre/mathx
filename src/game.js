@@ -13,7 +13,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-16";
+} from "./gameLogic.js?v=mobile-ui-17";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -679,7 +679,7 @@ function createRecognition() {
       updateAnswerDisplay();
       updateLockOn();
     } else {
-      clearVoiceInputPreview();
+      rejectVoiceAnswers(bestMatch.answers);
     }
     elements.voiceStatus.textContent =
       matchingAnswers.length > 0
@@ -775,9 +775,7 @@ function acceptVoiceAnswers(answers, options = {}) {
   if (queuedAnswers.length === 0 && heardAnswers.length > 0) {
     pendingVoiceAnswers = [];
     clearVoiceAnswerQueue();
-    clearVoiceInputPreview();
-    elements.voiceFallbackInput.value = "";
-    elements.voiceStatus.textContent = `Heard ${heardAnswers.join(", ")}, no matching ship`;
+    rejectVoiceAnswers(heardAnswers);
     return;
   }
 
@@ -819,6 +817,16 @@ function clearVoiceInputPreview() {
   inputValue = "";
   updateAnswerDisplay();
   updateLockOn();
+}
+
+function rejectVoiceAnswers(heardAnswers) {
+  clearVoiceInputPreview();
+  elements.voiceFallbackInput.value = "";
+  elements.voiceStatus.textContent = `Heard ${heardAnswers.join(", ")}, no matching ship`;
+
+  // Some mobile speech/dictation paths emit one final value after the visible status update.
+  window.requestAnimationFrame(clearVoiceInputPreview);
+  window.setTimeout(clearVoiceInputPreview, 120);
 }
 
 function getRecentVoiceSubmittedAnswer() {
