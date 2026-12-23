@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   applyAnswer,
+  extractSpokenAnswers,
+  extractSpokenNumber,
   generateAdditionProblem,
   getAccuracy,
   getDifficulty,
@@ -141,4 +143,17 @@ test("rank and accuracy helpers are stable", () => {
   assert.equal(getRankProgress(20), 50);
   assert.equal(getAccuracy(0, 0), 100);
   assert.equal(getAccuracy(3, 4), 75);
+});
+
+test("voice input keeps natural multi-digit answers together", () => {
+  assert.deepEqual(extractSpokenAnswers("twelve", 18), [12]);
+  assert.deepEqual(extractSpokenAnswers("twenty one", 26), [21]);
+  assert.equal(extractSpokenNumber("one two", 18), 12);
+});
+
+test("voice input splits repeated answer sequences", () => {
+  assert.deepEqual(extractSpokenAnswers("5 then 9 and then 4", 10), [5, 9, 4]);
+  assert.deepEqual(extractSpokenAnswers("five and nine and four", 10), [5, 9, 4]);
+  assert.deepEqual(extractSpokenAnswers("594", 10), [5, 9, 4]);
+  assert.deepEqual(extractSpokenAnswers("five nine four", 10), [5, 9, 4]);
 });

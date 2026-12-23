@@ -161,3 +161,144 @@ export function getFeedback({ matches, closeSave = false, missionComplete = fals
   if (matches === 1) return "Clean hit";
   return "Try another number";
 }
+
+const DIGIT_WORDS = {
+  zero: 0,
+  oh: 0,
+  one: 1,
+  two: 2,
+  too: 2,
+  three: 3,
+  four: 4,
+  for: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9
+};
+
+const NUMBER_WORDS = {
+  ...DIGIT_WORDS,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  seventy: 70,
+  eighty: 80,
+  ninety: 90
+};
+
+const VOICE_FILLER_WORDS = new Set(["answer", "equals", "equal", "is", "number", "please", "submit", "go"]);
+const VOICE_SEQUENCE_SPLIT = /\b(?:then|next|after|afterward|afterwards|again)\b|[,;]+/i;
+
+function tokenizeVoiceText(text) {
+  return text.toLowerCase().replace(/-/g, " ").match(/\d+|[a-z]+/g) ?? [];
+}
+
+function parseSingleDigitToken(token) {
+  if (/^\d$/.test(token)) return Number(token);
+  return token in DIGIT_WORDS ? DIGIT_WORDS[token] : null;
+}
+
+function parseVoiceNumberTokens(tokens) {
+  const meaningfulTokens = tokens.filter((token) => !VOICE_FILLER_WORDS.has(token));
+  if (meaningfulTokens.length === 0) return null;
+
+  if (meaningfulTokens.length === 1 && /^\d+$/.test(meaningfulTokens[0])) {
+    return Number(meaningfulTokens[0]);
+  }
+
+  const singleDigits = meaningfulTokens.map(parseSingleDigitToken);
+  if (singleDigits.length > 1 && singleDigits.every((digit) => digit !== null)) {
+    return Number(singleDigits.join(""));
+  }
+
+  let current = 0;
+  let heardNumber = false;
+
+  for (const token of meaningfulTokens) {
+    if (token === "and") continue;
+
+    if (/^\d+$/.test(token)) {
+      current += Number(token);
+      heardNumber = true;
+      continue;
+    }
+
+    if (token === "hundred" && heardNumber) {
+      current = Math.max(1, current) * 100;
+      continue;
+    }
+
+    if (token in NUMBER_WORDS) {
+      current += NUMBER_WORDS[token];
+      heardNumber = true;
+    }
+  }
+
+  return heardNumber ? current : null;
+}
+
+function parseVoiceNumberText(text) {
+  return parseVoiceNumberTokens(tokenizeVoiceText(text));
+}
+
+function normalizeVoiceAnswers(answers) {
+  return answers
+    .filter((answer) => Number.isFinite(answer) && answer >= 0)
+    .map((answer) => Math.min(Math.round(answer), 999));
+}
+
+function getSingleDigitSequence(tokens) {
+  const meaningfulTokens = tokens.filter((token) => !VOICE_FILLER_WORDS.has(token) && token !== "and");
+  const digits = meaningfulTokens.map(parseSingleDigitToken);
+  return digits.length > 1 && digits.every((digit) => digit !== null) ? digits : [];
+}
+
+export function extractSpokenAnswers(transcript, maxExpectedAnswer = 100) {
+  const text = transcript.trim();
+  if (!text) return [];
+
+  const explicitParts = text.split(VOICE_SEQUENCE_SPLIT).map((part) => part.trim()).filter(Boolean);
+  if (explicitParts.length > 1) {
+    const explicitAnswers = normalizeVoiceAnswers(explicitParts.map(parseVoiceNumberText));
+    if (explicitAnswers.length > 0) return explicitAnswers;
+  }
+
+  const andParts = text.split(/\band\b/i).map((part) => part.trim()).filter(Boolean);
+  if (andParts.length > 1) {
+    const answers = normalizeVoiceAnswers(andParts.map(parseVoiceNumberText));
+    if (answers.length === andParts.length && answers.every((answer) => answer < 10)) {
+      return answers;
+    }
+  }
+
+  const tokens = tokenizeVoiceText(text);
+  const directAnswer = parseVoiceNumberTokens(tokens);
+  const digitSequence = getSingleDigitSequence(tokens);
+  if (digitSequence.length > 1 && Number(digitSequence.join("")) > maxExpectedAnswer) {
+    return digitSequence;
+  }
+
+  if (tokens.length === 1 && /^\d{2,3}$/.test(tokens[0]) && Number(tokens[0]) > maxExpectedAnswer) {
+    return tokens[0].split("").map(Number);
+  }
+
+  return directAnswer === null ? [] : normalizeVoiceAnswers([directAnswer]);
+}
+
+export function extractSpokenNumber(transcript, maxExpectedAnswer = 100) {
+  return extractSpokenAnswers(transcript, maxExpectedAnswer)[0] ?? null;
+}

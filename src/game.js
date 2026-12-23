@@ -1,6 +1,7 @@
 import {
   applyAnswer,
   chooseMission,
+  extractSpokenAnswers,
   generateAdditionProblem,
   getAccuracy,
   getDifficulty,
@@ -10,7 +11,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-11";
+} from "./gameLogic.js?v=mobile-ui-12";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -18,6 +19,7 @@ const CLEAR_ANIMATION_MS = 520;
 const GAME_OVER_RATIO = 0.85;
 const VERTICAL_SPAWN_BASE_CHANCE = 0.24;
 const VERTICAL_SPAWN_MAX_CHANCE = 0.36;
+const VOICE_SEQUENCE_DELAY_MS = 180;
 
 const elements = {
   playfield: document.querySelector("#playfield"),
@@ -67,7 +69,8 @@ let inputMode = "keyboard";
 let recognition = null;
 let isListening = false;
 let shouldAutoListen = false;
-let pendingVoiceAnswer = null;
+let pendingVoiceAnswers = [];
+let voiceQueueTimer = null;
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
@@ -263,7 +266,8 @@ function startGame(mode = inputMode) {
   const requestedMode = mode === "voice" || mode === "keyboard" ? mode : inputMode;
   inputMode = requestedMode;
   shouldAutoListen = false;
-  pendingVoiceAnswer = null;
+  clearVoiceAnswerQueue();
+  pendingVoiceAnswers = [];
   state = createInitialState();
   shipId = 1;
   inputValue = "";
@@ -289,6 +293,7 @@ function startGame(mode = inputMode) {
 function endGame(reason = "overload") {
   if (state.status === "ended") return;
   stopVoiceListening();
+  clearVoiceAnswerQueue();
   state.status = "ended";
   syncGameStatus();
   playSound("gameover");
@@ -629,28 +634,28 @@ function createRecognition() {
 
   recognition.addEventListener("start", () => {
     isListening = true;
-    pendingVoiceAnswer = null;
+    pendingVoiceAnswers = [];
     elements.voiceStatus.textContent = "Listening";
     updateInputModeUi();
   });
 
   recognition.addEventListener("result", (event) => {
     const matches = getSpokenAnswerMatches(event);
-    const bestMatch = matches.find((match) => match.answer !== null);
+    const bestMatch = matches.find((match) => match.answers.length > 0);
 
     if (!bestMatch) {
       elements.voiceStatus.textContent = "Say a number";
       return;
     }
 
-    pendingVoiceAnswer = bestMatch.answer;
-    inputValue = String(bestMatch.answer);
+    pendingVoiceAnswers = bestMatch.answers;
+    inputValue = String(bestMatch.answers[0]);
     updateAnswerDisplay();
     updateLockOn();
-    elements.voiceStatus.textContent = `Heard ${bestMatch.answer}`;
+    elements.voiceStatus.textContent = `Heard ${bestMatch.answers.join(", ")}`;
 
     if (bestMatch.isFinal) {
-      acceptVoiceAnswer(bestMatch.answer);
+      acceptVoiceAnswers(bestMatch.answers);
     }
   });
 
@@ -669,9 +674,9 @@ function createRecognition() {
     isListening = false;
     updateInputModeUi();
 
-    if (pendingVoiceAnswer !== null && inputMode === "voice" && state.status === "running") {
-      acceptVoiceAnswer(pendingVoiceAnswer);
-      pendingVoiceAnswer = null;
+    if (pendingVoiceAnswers.length > 0 && inputMode === "voice" && state.status === "running") {
+      acceptVoiceAnswers(pendingVoiceAnswers);
+      pendingVoiceAnswers = [];
     }
 
     if (shouldAutoListen && inputMode === "voice" && state.status === "running") {
@@ -704,6 +709,7 @@ function startVoiceListening() {
 
 function stopVoiceListening() {
   shouldAutoListen = false;
+  pendingVoiceAnswers = [];
   if (!recognition || !isListening) return;
 
   try {
@@ -728,23 +734,47 @@ function toggleVoiceListening() {
   startVoiceListening();
 }
 
-function acceptVoiceAnswer(answer) {
-  pendingVoiceAnswer = null;
+function acceptVoiceAnswers(answers) {
+  const queuedAnswers = answers.filter((answer) => Number.isFinite(answer)).slice(0, 6);
+  if (queuedAnswers.length === 0) return;
+
+  pendingVoiceAnswers = [];
+  clearVoiceAnswerQueue();
+  submitNextVoiceAnswer(queuedAnswers);
+}
+
+function submitNextVoiceAnswer(answers) {
+  if (inputMode !== "voice" || state.status !== "running" || answers.length === 0) return;
+
+  const [answer, ...remainingAnswers] = answers;
   inputValue = String(answer);
   updateAnswerDisplay();
   updateLockOn();
   submitAnswer();
   elements.voiceFallbackInput.value = "";
-  elements.voiceStatus.textContent = `Submitted ${answer}`;
+  elements.voiceStatus.textContent =
+    remainingAnswers.length > 0 ? `Submitted ${answer}, next ${remainingAnswers[0]}` : `Submitted ${answer}`;
+
+  if (remainingAnswers.length > 0) {
+    voiceQueueTimer = window.setTimeout(() => submitNextVoiceAnswer(remainingAnswers), VOICE_SEQUENCE_DELAY_MS);
+  } else {
+    voiceQueueTimer = null;
+  }
+}
+
+function clearVoiceAnswerQueue() {
+  if (!voiceQueueTimer) return;
+  window.clearTimeout(voiceQueueTimer);
+  voiceQueueTimer = null;
 }
 
 function handleVoiceFallbackInput() {
   if (inputMode !== "voice" || state.status !== "running") return;
 
-  const answer = extractSpokenNumber(elements.voiceFallbackInput.value);
-  if (answer === null) return;
+  const answers = extractSpokenAnswers(elements.voiceFallbackInput.value, getVoiceMaxExpectedAnswer());
+  if (answers.length === 0) return;
 
-  acceptVoiceAnswer(answer);
+  acceptVoiceAnswers(answers);
 }
 
 function switchToKeyboardMode() {
@@ -754,73 +784,8 @@ function switchToKeyboardMode() {
   showToast("Keyboard mode");
 }
 
-function extractSpokenNumber(transcript) {
-  const digits = transcript.match(/\d{1,3}/);
-  if (digits) return Number(digits[0]);
-
-  const tokens = transcript
-    .toLowerCase()
-    .replace(/[^a-z\s-]/g, " ")
-    .replace(/-/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-  const digitWords = {
-    zero: 0,
-    oh: 0,
-    one: 1,
-    two: 2,
-    too: 2,
-    three: 3,
-    four: 4,
-    for: 4,
-    five: 5,
-    six: 6,
-    seven: 7,
-    eight: 8,
-    nine: 9
-  };
-  const values = {
-    ...digitWords,
-    ten: 10,
-    eleven: 11,
-    twelve: 12,
-    thirteen: 13,
-    fourteen: 14,
-    fifteen: 15,
-    sixteen: 16,
-    seventeen: 17,
-    eighteen: 18,
-    nineteen: 19,
-    twenty: 20,
-    thirty: 30,
-    forty: 40,
-    fifty: 50,
-    sixty: 60,
-    seventy: 70,
-    eighty: 80,
-    ninety: 90
-  };
-
-  if (tokens.length > 1 && tokens.every((token) => token in digitWords)) {
-    return Math.min(Number(tokens.map((token) => digitWords[token]).join("")), 999);
-  }
-
-  let total = 0;
-  let heardNumber = false;
-
-  for (const token of tokens) {
-    if (token === "hundred" && heardNumber) {
-      total *= 100;
-      continue;
-    }
-
-    if (token in values) {
-      total += values[token];
-      heardNumber = true;
-    }
-  }
-
-  return heardNumber ? Math.min(total, 999) : null;
+function getVoiceMaxExpectedAnswer() {
+  return getDifficulty(state.clears, state.streak, getElapsedSeconds(), state.score).sumMax;
 }
 
 function getSpokenAnswerMatches(event) {
@@ -828,7 +793,7 @@ function getSpokenAnswerMatches(event) {
     .slice(event.resultIndex)
     .flatMap((result) =>
       Array.from(result).map((alternative) => ({
-        answer: extractSpokenNumber(alternative.transcript),
+        answers: extractSpokenAnswers(alternative.transcript, getVoiceMaxExpectedAnswer()),
         isFinal: result.isFinal,
         transcript: alternative.transcript
       }))
