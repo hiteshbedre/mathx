@@ -852,7 +852,7 @@ h1 {
   display: none;
   min-height: 124px;
   place-items: center;
-  gap: 10px;
+  gap: 9px;
   padding: 12px;
   border: 1px solid rgba(19, 242, 209, 0.22);
   border-radius: var(--radius);
@@ -928,6 +928,23 @@ body[data-input-mode="voice"] .keypad {
   color: var(--white);
   font-weight: 900;
   text-align: center;
+}
+
+.voice-fallback {
+  min-height: 34px;
+  border: 1px solid rgba(248, 250, 252, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--cyan);
+  cursor: pointer;
+  padding: 0 14px;
+  font-size: 0.82rem;
+  font-weight: 950;
+}
+
+.voice-fallback:hover {
+  border-color: rgba(19, 242, 209, 0.44);
+  background: rgba(19, 242, 209, 0.12);
 }
 
 .keypad {

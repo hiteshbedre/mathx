@@ -10,7 +10,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-9";
+} from "./gameLogic.js?v=mobile-ui-10";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -42,6 +42,7 @@ const elements = {
   voiceModeButton: document.querySelector("#voiceModeButton"),
   voiceSupportText: document.querySelector("#voiceSupportText"),
   voiceButton: document.querySelector("#voiceButton"),
+  voiceKeyboardButton: document.querySelector("#voiceKeyboardButton"),
   voiceStatus: document.querySelector("#voiceStatus"),
   endTitle: document.querySelector("#endTitle"),
   endScore: document.querySelector("#endScore"),
@@ -259,7 +260,7 @@ function saveBests() {
 function startGame(mode = inputMode) {
   const requestedMode = mode === "voice" || mode === "keyboard" ? mode : inputMode;
   inputMode = supportsVoiceInput || requestedMode !== "voice" ? requestedMode : "keyboard";
-  shouldAutoListen = inputMode === "voice";
+  shouldAutoListen = false;
   state = createInitialState();
   shipId = 1;
   inputValue = "";
@@ -278,7 +279,7 @@ function startGame(mode = inputMode) {
   animationId = requestAnimationFrame(tick);
 
   if (inputMode === "voice") {
-    startVoiceListening();
+    elements.voiceStatus.textContent = "Tap mic and say answer";
   }
 }
 
@@ -604,6 +605,7 @@ function updateInputModeUi() {
   elements.keyboardModeButton.classList.toggle("is-selected", hasStarted && inputMode === "keyboard");
   elements.voiceModeButton.classList.toggle("is-selected", hasStarted && inputMode === "voice");
   elements.voiceButton.classList.toggle("is-listening", isListening);
+  elements.voiceButton.setAttribute("aria-pressed", isListening ? "true" : "false");
   elements.voiceButton.setAttribute("aria-label", isListening ? "Stop listening" : "Listen for answer");
 
   if (!supportsVoiceInput) {
@@ -669,7 +671,12 @@ function createRecognition() {
 }
 
 function startVoiceListening() {
-  if (!supportsVoiceInput || inputMode !== "voice" || state.status !== "running" || isListening) return;
+  if (inputMode !== "voice" || state.status !== "running" || isListening) return;
+
+  if (!supportsVoiceInput) {
+    elements.voiceStatus.textContent = "Voice not available";
+    return;
+  }
 
   const listener = createRecognition();
   if (!listener) return;
@@ -707,6 +714,13 @@ function toggleVoiceListening() {
 
   shouldAutoListen = true;
   startVoiceListening();
+}
+
+function switchToKeyboardMode() {
+  stopVoiceListening();
+  inputMode = "keyboard";
+  updateInputModeUi();
+  showToast("Keyboard mode");
 }
 
 function extractSpokenNumber(transcript) {
@@ -908,6 +922,7 @@ elements.restartButton.addEventListener("click", () => startGame());
 elements.pauseButton.addEventListener("click", togglePause);
 elements.soundButton.addEventListener("click", toggleSound);
 elements.voiceButton.addEventListener("click", toggleVoiceListening);
+elements.voiceKeyboardButton.addEventListener("click", switchToKeyboardMode);
 elements.clearButton.addEventListener("click", clearInput);
 elements.submitButton.addEventListener("click", submitAnswer);
 window.addEventListener("keydown", handleKeydown);
