@@ -957,6 +957,31 @@ button:focus-visible {
   }
 }
 
+@media (min-width: 901px) {
+  .control-deck {
+    grid-template-rows: auto auto;
+    align-content: start;
+  }
+
+  .answer-console {
+    grid-template-rows: auto auto;
+    gap: 18px;
+    padding: 18px;
+  }
+
+  .answer-display {
+    min-height: 76px;
+  }
+
+  .mission-panel {
+    min-height: 64px;
+  }
+
+  .keypad {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   body {
     overflow: hidden;
