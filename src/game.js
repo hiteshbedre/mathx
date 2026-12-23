@@ -13,7 +13,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-14";
+} from "./gameLogic.js?v=mobile-ui-15";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -664,9 +664,13 @@ function createRecognition() {
 
     const matchingAnswers = getMatchingSpokenAnswers(bestMatch.answers, getActiveAnswers());
     pendingVoiceAnswers = matchingAnswers;
-    inputValue = String(matchingAnswers[0] ?? bestMatch.answers[0]);
-    updateAnswerDisplay();
-    updateLockOn();
+    if (matchingAnswers.length > 0) {
+      inputValue = String(matchingAnswers[0]);
+      updateAnswerDisplay();
+      updateLockOn();
+    } else {
+      clearVoiceInputPreview();
+    }
     elements.voiceStatus.textContent =
       matchingAnswers.length > 0
         ? `Heard ${matchingAnswers.join(", ")}`
@@ -761,9 +765,7 @@ function acceptVoiceAnswers(answers, options = {}) {
   if (queuedAnswers.length === 0 && heardAnswers.length > 0) {
     pendingVoiceAnswers = [];
     clearVoiceAnswerQueue();
-    inputValue = String(heardAnswers[0]);
-    updateAnswerDisplay();
-    updateLockOn();
+    clearVoiceInputPreview();
     elements.voiceFallbackInput.value = "";
     elements.voiceStatus.textContent = `Heard ${heardAnswers.join(", ")}, no matching ship`;
     return;
@@ -799,6 +801,12 @@ function clearVoiceAnswerQueue() {
   if (!voiceQueueTimer) return;
   window.clearTimeout(voiceQueueTimer);
   voiceQueueTimer = null;
+}
+
+function clearVoiceInputPreview() {
+  inputValue = "";
+  updateAnswerDisplay();
+  updateLockOn();
 }
 
 function handleVoiceFallbackInput() {
