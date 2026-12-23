@@ -25,7 +25,7 @@ export function randomInt(min, max, random = Math.random) {
 
 export function getViewportProfile(width) {
   if (width < 560) {
-    return { overload: 8, minShip: 76, maxShip: 140 };
+    return { overload: 8, minShip: 62, maxShip: 112 };
   }
 
   if (width < 920) {

@@ -10,7 +10,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js";
+} from "./gameLogic.js?v=mobile-ui-2";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";

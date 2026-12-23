@@ -1014,62 +1014,85 @@ button:focus-visible {
 
 @media (max-width: 640px) {
   .game-shell {
-    gap: 10px;
-    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
-      max(10px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    grid-template-rows: clamp(248px, 40svh, 320px) minmax(0, auto);
+    align-content: start;
+    gap: 6px;
+    padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
     min-height: 0;
     height: var(--app-height);
   }
 
   .stage-wrap {
-    min-height: 240px;
+    min-height: 0;
+    border-radius: 7px;
+  }
+
+  .stage-wrap::after {
+    inset: 8px;
   }
 
   .hud {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
-    padding: 10px;
+    gap: 6px;
+    padding: 8px;
   }
 
   .brand-mark {
-    width: 38px;
-    height: 38px;
-    font-size: 1.18rem;
+    width: 34px;
+    height: 34px;
+    font-size: 1.05rem;
   }
 
   h1 {
-    font-size: 1.45rem;
+    font-size: 1.34rem;
   }
 
   .brand-lockup {
-    gap: 8px;
+    gap: 7px;
   }
 
   .brand-lockup p {
-    font-size: 0.82rem;
+    margin-top: 2px;
+    font-size: 0.74rem;
   }
 
   .stat-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
     min-width: 0;
-    gap: 5px;
+    gap: 4px;
   }
 
   .stat {
-    padding: 6px 8px;
+    padding: 5px 7px;
+    border-radius: 7px;
   }
 
   .stat span {
-    font-size: 0.68rem;
+    font-size: 0.62rem;
   }
 
   .stat strong {
-    font-size: 1.05rem;
+    margin-top: 1px;
+    font-size: 0.98rem;
   }
 
   .playfield {
-    inset-top: 150px;
+    inset-top: 96px;
+  }
+
+  .ship {
+    min-width: 64px;
+    min-height: 40px;
+  }
+
+  .danger-rail {
+    right: 10px;
+    bottom: 10px;
+    width: min(220px, calc(100% - 20px));
+    height: 6px;
   }
 
   .lock-ring {
@@ -1077,19 +1100,72 @@ button:focus-visible {
     border-width: 2px;
   }
 
+  .control-deck {
+    gap: 0;
+  }
+
+  .answer-console {
+    grid-template-rows: auto auto auto;
+    align-content: start;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 7px;
+  }
+
+  .console-top {
+    align-items: center;
+  }
+
+  .console-label {
+    font-size: 0.7rem;
+  }
+
   .keypad {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 7px;
+    grid-auto-rows: 44px;
+    gap: 6px;
   }
 
   .keypad button {
-    min-height: clamp(40px, 7svh, 48px);
-    font-size: 1.2rem;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 7px;
+    font-size: 1.08rem;
   }
 
   .answer-display {
-    min-height: 42px;
-    font-size: clamp(2.35rem, 7svh, 3rem);
+    min-height: 38px;
+    font-size: 2.35rem;
+  }
+
+  .icon-button {
+    width: 42px;
+    height: 42px;
+    border-radius: 7px;
+  }
+
+  .speaker-icon {
+    transform: scale(0.88);
+  }
+
+  .mission-panel {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    min-height: 44px;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 7px;
+  }
+
+  .mission-panel span {
+    width: 28px;
+    height: 28px;
+    font-size: 1rem;
+  }
+
+  .mission-panel p,
+  .mission-panel strong {
+    font-size: 0.96rem;
   }
 
   .launch-panel {
