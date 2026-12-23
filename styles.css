@@ -635,6 +635,12 @@ h1 {
   gap: 10px;
 }
 
+.console-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .answer-display {
   display: block;
   margin-top: 4px;
@@ -662,6 +668,85 @@ h1 {
   border: 1px solid rgba(248, 250, 252, 0.16);
   background: rgba(255, 255, 255, 0.08);
   font-weight: 950;
+}
+
+.speaker-icon {
+  position: relative;
+  display: block;
+  width: 25px;
+  height: 22px;
+}
+
+.speaker-icon::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 7px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--cyan);
+  box-shadow: 0 0 12px rgba(19, 242, 209, 0.42);
+}
+
+.speaker-icon::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 11px;
+  height: 14px;
+  clip-path: polygon(0 31%, 100% 0, 100% 100%, 0 69%);
+  background: var(--cyan);
+  box-shadow: 0 0 12px rgba(19, 242, 209, 0.42);
+}
+
+.speaker-icon i,
+.speaker-icon i::after {
+  position: absolute;
+  display: block;
+  border: 2px solid var(--yellow);
+  border-left: 0;
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-radius: 0 999px 999px 0;
+  content: "";
+}
+
+.speaker-icon i {
+  right: 2px;
+  top: 5px;
+  width: 7px;
+  height: 12px;
+}
+
+.speaker-icon i::after {
+  right: -6px;
+  top: -4px;
+  width: 12px;
+  height: 18px;
+  opacity: 0.68;
+}
+
+.sound-button.is-muted .speaker-icon::before,
+.sound-button.is-muted .speaker-icon::after {
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.sound-button.is-muted .speaker-icon i {
+  right: 0;
+  top: 10px;
+  width: 22px;
+  height: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--danger);
+  transform: rotate(-42deg);
+}
+
+.sound-button.is-muted .speaker-icon i::after {
+  display: none;
 }
 
 .mission-panel {
@@ -1054,6 +1139,10 @@ button:focus-visible {
   .icon-button {
     width: 40px;
     height: 40px;
+  }
+
+  .console-actions {
+    gap: 6px;
   }
 
   .mission-panel {

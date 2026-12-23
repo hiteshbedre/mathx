@@ -13,6 +13,7 @@ import {
 } from "./gameLogic.js";
 
 const STORAGE_KEY = "mathx.localBests.v1";
+const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
 const CLEAR_ANIMATION_MS = 520;
 const GAME_OVER_RATIO = 0.85;
 
@@ -23,6 +24,7 @@ const elements = {
   startButton: document.querySelector("#startButton"),
   restartButton: document.querySelector("#restartButton"),
   pauseButton: document.querySelector("#pauseButton"),
+  soundButton: document.querySelector("#soundButton"),
   answerDisplay: document.querySelector("#answerDisplay"),
   score: document.querySelector("#scoreValue"),
   streak: document.querySelector("#streakValue"),
@@ -49,6 +51,10 @@ let inputValue = "";
 let toastTimer = null;
 let state = createInitialState();
 let bests = loadBests();
+let soundEnabled = loadSoundPreference();
+let audioContext = null;
+let audioMaster = null;
+let lastDangerSound = 0;
 
 function syncViewportHeight() {
   const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
@@ -57,6 +63,143 @@ function syncViewportHeight() {
 
 function syncGameStatus() {
   document.body.dataset.gameStatus = state.status;
+}
+
+function loadSoundPreference() {
+  try {
+    return localStorage.getItem(SOUND_STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function saveSoundPreference() {
+  try {
+    localStorage.setItem(SOUND_STORAGE_KEY, soundEnabled ? "on" : "off");
+  } catch {
+    // Sound still works for the session if local storage is unavailable.
+  }
+}
+
+function updateSoundButton() {
+  elements.soundButton.classList.toggle("is-muted", !soundEnabled);
+  elements.soundButton.setAttribute("aria-label", soundEnabled ? "Turn sound off" : "Turn sound on");
+  elements.soundButton.title = soundEnabled ? "Sound on" : "Sound off";
+}
+
+function getAudioContext() {
+  if (!soundEnabled) return null;
+
+  const AudioEngine = window.AudioContext || window.webkitAudioContext;
+  if (!AudioEngine) return null;
+
+  if (!audioContext) {
+    audioContext = new AudioEngine();
+    audioMaster = audioContext.createGain();
+    audioMaster.gain.value = 0.13;
+    audioMaster.connect(audioContext.destination);
+  }
+
+  if (audioContext.state === "suspended") {
+    audioContext.resume().catch(() => {});
+  }
+
+  return audioContext;
+}
+
+function playTone({ frequency, endFrequency, start = 0, duration = 0.12, gain = 0.42, type = "sine" }) {
+  const context = getAudioContext();
+  if (!context || !audioMaster) return;
+
+  const oscillator = context.createOscillator();
+  const envelope = context.createGain();
+  const startsAt = context.currentTime + start;
+  const endsAt = startsAt + duration;
+
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, startsAt);
+  if (endFrequency) {
+    oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, endFrequency), endsAt);
+  }
+
+  envelope.gain.setValueAtTime(0.0001, startsAt);
+  envelope.gain.exponentialRampToValueAtTime(gain, startsAt + 0.018);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, endsAt);
+
+  oscillator.connect(envelope);
+  envelope.connect(audioMaster);
+  oscillator.start(startsAt);
+  oscillator.stop(endsAt + 0.03);
+}
+
+function playSound(name) {
+  if (!soundEnabled) return;
+
+  if (name === "start") {
+    playTone({ frequency: 220, endFrequency: 440, duration: 0.16, gain: 0.34, type: "triangle" });
+    playTone({ frequency: 660, start: 0.09, duration: 0.11, gain: 0.22, type: "sine" });
+    return;
+  }
+
+  if (name === "correct") {
+    playTone({ frequency: 660, duration: 0.08, gain: 0.28, type: "triangle" });
+    playTone({ frequency: 990, start: 0.055, duration: 0.1, gain: 0.22, type: "sine" });
+    return;
+  }
+
+  if (name === "combo") {
+    playTone({ frequency: 523, duration: 0.11, gain: 0.24, type: "triangle" });
+    playTone({ frequency: 659, start: 0.045, duration: 0.12, gain: 0.22, type: "triangle" });
+    playTone({ frequency: 880, start: 0.09, duration: 0.13, gain: 0.2, type: "sine" });
+    return;
+  }
+
+  if (name === "save") {
+    playTone({ frequency: 220, endFrequency: 660, duration: 0.2, gain: 0.28, type: "triangle" });
+    playTone({ frequency: 880, start: 0.11, duration: 0.12, gain: 0.2, type: "sine" });
+    return;
+  }
+
+  if (name === "wrong") {
+    playTone({ frequency: 150, endFrequency: 92, duration: 0.16, gain: 0.24, type: "sawtooth" });
+    return;
+  }
+
+  if (name === "danger") {
+    if (performance.now() - lastDangerSound < 900) return;
+    lastDangerSound = performance.now();
+    playTone({ frequency: 184, duration: 0.1, gain: 0.18, type: "square" });
+    playTone({ frequency: 184, start: 0.16, duration: 0.1, gain: 0.16, type: "square" });
+    return;
+  }
+
+  if (name === "mission") {
+    playTone({ frequency: 784, duration: 0.08, gain: 0.22, type: "triangle" });
+    playTone({ frequency: 988, start: 0.06, duration: 0.09, gain: 0.2, type: "triangle" });
+    playTone({ frequency: 1175, start: 0.13, duration: 0.16, gain: 0.18, type: "sine" });
+    return;
+  }
+
+  if (name === "gameover") {
+    playTone({ frequency: 392, endFrequency: 196, duration: 0.24, gain: 0.22, type: "triangle" });
+    playTone({ frequency: 247, endFrequency: 123, start: 0.12, duration: 0.26, gain: 0.18, type: "sine" });
+    return;
+  }
+
+  if (name === "toggle") {
+    playTone({ frequency: 760, duration: 0.07, gain: 0.18, type: "sine" });
+  }
+}
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  saveSoundPreference();
+  updateSoundButton();
+  showToast(soundEnabled ? "Sound on" : "Sound off");
+
+  if (soundEnabled) {
+    playSound("toggle");
+  }
 }
 
 function createInitialState() {
@@ -105,6 +248,7 @@ function startGame() {
   inputValue = "";
   state.status = "running";
   syncGameStatus();
+  playSound("start");
   elements.playfield.innerHTML = "";
   elements.startOverlay.classList.add("hidden");
   elements.gameOverOverlay.classList.add("hidden");
@@ -120,6 +264,7 @@ function endGame(reason = "overload") {
   if (state.status === "ended") return;
   state.status = "ended";
   syncGameStatus();
+  playSound("gameover");
   saveBests();
   if (animationId) cancelAnimationFrame(animationId);
 
@@ -145,10 +290,12 @@ function togglePause() {
   elements.pauseButton.querySelector("span").textContent = state.status === "paused" ? "▶" : "II";
 
   if (state.status === "running") {
+    playSound("start");
     state.lastFrame = performance.now();
     animationId = requestAnimationFrame(tick);
     showToast("Back in orbit");
   } else {
+    playSound("toggle");
     if (animationId) cancelAnimationFrame(animationId);
     showToast("Paused");
   }
@@ -298,6 +445,11 @@ function renderShips() {
     ship.element.classList.toggle("locked", isLocked);
     ship.element.classList.toggle("moving-left", ship.vx < 0);
 
+    if (ship.state === "active" && dangerRatio > 0.72 && !ship.audioWarned) {
+      ship.audioWarned = true;
+      playSound("danger");
+    }
+
     if (ship.bumped) {
       ship.element.classList.remove("wrong-pulse");
       void ship.element.offsetWidth;
@@ -339,6 +491,18 @@ function submitAnswer() {
   const missionComplete = progress >= state.mission.target;
   showToast(getFeedback({ matches: matches.length, closeSave, missionComplete }));
   showClearRewards(matches, closeSave);
+
+  if (missionComplete) {
+    playSound("mission");
+  } else if (closeSave) {
+    playSound("save");
+  } else if (matches.length > 1) {
+    playSound("combo");
+  } else if (matches.length === 1) {
+    playSound("correct");
+  } else {
+    playSound("wrong");
+  }
 
   if (missionComplete) {
     state.completedMissions += 1;
@@ -503,6 +667,7 @@ document.querySelectorAll("[data-digit]").forEach((button) => {
 elements.startButton.addEventListener("click", startGame);
 elements.restartButton.addEventListener("click", startGame);
 elements.pauseButton.addEventListener("click", togglePause);
+elements.soundButton.addEventListener("click", toggleSound);
 elements.clearButton.addEventListener("click", clearInput);
 elements.submitButton.addEventListener("click", submitAnswer);
 window.addEventListener("keydown", handleKeydown);
@@ -517,4 +682,5 @@ window.visualViewport?.addEventListener("scroll", syncViewportHeight);
 
 syncViewportHeight();
 syncGameStatus();
+updateSoundButton();
 updateHud();
