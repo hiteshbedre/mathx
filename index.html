@@ -8,7 +8,7 @@
       content="MathX is a neon space addition game where quick answers clear growing spacecraft."
     />
     <title>MathX</title>
-    <link rel="stylesheet" href="./styles.css?v=mobile-ui-10" />
+    <link rel="stylesheet" href="./styles.css?v=mobile-ui-11" />
   </head>
   <body>
     <main class="game-shell" aria-label="MathX neon addition game">
@@ -65,7 +65,7 @@
                 <small>Tap or type</small>
               </button>
             </div>
-            <p id="voiceSupportText" class="mode-note hidden">Voice input is not available in this browser.</p>
+            <p id="voiceSupportText" class="mode-note hidden">Use phone dictation for voice on this browser.</p>
           </div>
         </section>
 
@@ -120,6 +120,16 @@
               <span class="mic-icon" aria-hidden="true"></span>
             </button>
             <p id="voiceStatus" aria-live="polite">Tap mic and say answer</p>
+            <input
+              id="voiceFallbackInput"
+              class="voice-dictation"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              enterkeyhint="go"
+              aria-label="Voice fallback answer"
+              placeholder="Or use phone dictation"
+            />
             <button id="voiceKeyboardButton" class="voice-fallback" type="button">Use keyboard</button>
           </div>
 
@@ -156,6 +166,6 @@
       </aside>
     </main>
 
-    <script type="module" src="./src/game.js?v=mobile-ui-10"></script>
+    <script type="module" src="./src/game.js?v=mobile-ui-11"></script>
   </body>
 </html>

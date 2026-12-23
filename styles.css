@@ -930,6 +930,29 @@ body[data-input-mode="voice"] .keypad {
   text-align: center;
 }
 
+.voice-dictation {
+  width: min(260px, 100%);
+  min-height: 38px;
+  border: 1px solid rgba(248, 250, 252, 0.16);
+  border-radius: 999px;
+  background: rgba(5, 9, 28, 0.72);
+  color: var(--white);
+  outline: 0;
+  padding: 0 14px;
+  text-align: center;
+  font: inherit;
+  font-weight: 850;
+}
+
+.voice-dictation::placeholder {
+  color: var(--muted);
+}
+
+.voice-dictation:focus {
+  border-color: rgba(19, 242, 209, 0.58);
+  box-shadow: 0 0 0 4px rgba(19, 242, 209, 0.14);
+}
+
 .voice-fallback {
   min-height: 34px;
   border: 1px solid rgba(248, 250, 252, 0.14);

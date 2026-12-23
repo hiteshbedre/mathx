@@ -10,7 +10,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-10";
+} from "./gameLogic.js?v=mobile-ui-11";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -42,6 +42,7 @@ const elements = {
   voiceModeButton: document.querySelector("#voiceModeButton"),
   voiceSupportText: document.querySelector("#voiceSupportText"),
   voiceButton: document.querySelector("#voiceButton"),
+  voiceFallbackInput: document.querySelector("#voiceFallbackInput"),
   voiceKeyboardButton: document.querySelector("#voiceKeyboardButton"),
   voiceStatus: document.querySelector("#voiceStatus"),
   endTitle: document.querySelector("#endTitle"),
@@ -66,6 +67,7 @@ let inputMode = "keyboard";
 let recognition = null;
 let isListening = false;
 let shouldAutoListen = false;
+let pendingVoiceAnswer = null;
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
@@ -259,8 +261,9 @@ function saveBests() {
 
 function startGame(mode = inputMode) {
   const requestedMode = mode === "voice" || mode === "keyboard" ? mode : inputMode;
-  inputMode = supportsVoiceInput || requestedMode !== "voice" ? requestedMode : "keyboard";
+  inputMode = requestedMode;
   shouldAutoListen = false;
+  pendingVoiceAnswer = null;
   state = createInitialState();
   shipId = 1;
   inputValue = "";
@@ -279,7 +282,7 @@ function startGame(mode = inputMode) {
   animationId = requestAnimationFrame(tick);
 
   if (inputMode === "voice") {
-    elements.voiceStatus.textContent = "Tap mic and say answer";
+    elements.voiceStatus.textContent = supportsVoiceInput ? "Tap mic and say answer" : "Use phone dictation";
   }
 }
 
@@ -605,11 +608,11 @@ function updateInputModeUi() {
   elements.keyboardModeButton.classList.toggle("is-selected", hasStarted && inputMode === "keyboard");
   elements.voiceModeButton.classList.toggle("is-selected", hasStarted && inputMode === "voice");
   elements.voiceButton.classList.toggle("is-listening", isListening);
+  elements.voiceButton.hidden = !supportsVoiceInput;
   elements.voiceButton.setAttribute("aria-pressed", isListening ? "true" : "false");
   elements.voiceButton.setAttribute("aria-label", isListening ? "Stop listening" : "Listen for answer");
 
   if (!supportsVoiceInput) {
-    elements.voiceModeButton.disabled = true;
     elements.voiceSupportText.classList.remove("hidden");
   }
 }
@@ -620,31 +623,35 @@ function createRecognition() {
 
   recognition = new SpeechRecognition();
   recognition.continuous = false;
-  recognition.interimResults = false;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 3;
   recognition.lang = navigator.language || "en-US";
 
   recognition.addEventListener("start", () => {
     isListening = true;
+    pendingVoiceAnswer = null;
     elements.voiceStatus.textContent = "Listening";
     updateInputModeUi();
   });
 
   recognition.addEventListener("result", (event) => {
-    const transcript = Array.from(event.results)
-      .map((result) => result[0]?.transcript ?? "")
-      .join(" ");
-    const answer = extractSpokenNumber(transcript);
+    const matches = getSpokenAnswerMatches(event);
+    const bestMatch = matches.find((match) => match.answer !== null);
 
-    if (answer === null) {
+    if (!bestMatch) {
       elements.voiceStatus.textContent = "Say a number";
       return;
     }
 
-    inputValue = String(answer);
+    pendingVoiceAnswer = bestMatch.answer;
+    inputValue = String(bestMatch.answer);
     updateAnswerDisplay();
     updateLockOn();
-    submitAnswer();
-    elements.voiceStatus.textContent = `Heard ${answer}`;
+    elements.voiceStatus.textContent = `Heard ${bestMatch.answer}`;
+
+    if (bestMatch.isFinal) {
+      acceptVoiceAnswer(bestMatch.answer);
+    }
   });
 
   recognition.addEventListener("error", (event) => {
@@ -661,6 +668,11 @@ function createRecognition() {
   recognition.addEventListener("end", () => {
     isListening = false;
     updateInputModeUi();
+
+    if (pendingVoiceAnswer !== null && inputMode === "voice" && state.status === "running") {
+      acceptVoiceAnswer(pendingVoiceAnswer);
+      pendingVoiceAnswer = null;
+    }
 
     if (shouldAutoListen && inputMode === "voice" && state.status === "running") {
       window.setTimeout(startVoiceListening, 260);
@@ -716,6 +728,25 @@ function toggleVoiceListening() {
   startVoiceListening();
 }
 
+function acceptVoiceAnswer(answer) {
+  pendingVoiceAnswer = null;
+  inputValue = String(answer);
+  updateAnswerDisplay();
+  updateLockOn();
+  submitAnswer();
+  elements.voiceFallbackInput.value = "";
+  elements.voiceStatus.textContent = `Submitted ${answer}`;
+}
+
+function handleVoiceFallbackInput() {
+  if (inputMode !== "voice" || state.status !== "running") return;
+
+  const answer = extractSpokenNumber(elements.voiceFallbackInput.value);
+  if (answer === null) return;
+
+  acceptVoiceAnswer(answer);
+}
+
 function switchToKeyboardMode() {
   stopVoiceListening();
   inputMode = "keyboard";
@@ -733,7 +764,7 @@ function extractSpokenNumber(transcript) {
     .replace(/-/g, " ")
     .split(/\s+/)
     .filter(Boolean);
-  const values = {
+  const digitWords = {
     zero: 0,
     oh: 0,
     one: 1,
@@ -746,7 +777,10 @@ function extractSpokenNumber(transcript) {
     six: 6,
     seven: 7,
     eight: 8,
-    nine: 9,
+    nine: 9
+  };
+  const values = {
+    ...digitWords,
     ten: 10,
     eleven: 11,
     twelve: 12,
@@ -766,6 +800,11 @@ function extractSpokenNumber(transcript) {
     eighty: 80,
     ninety: 90
   };
+
+  if (tokens.length > 1 && tokens.every((token) => token in digitWords)) {
+    return Math.min(Number(tokens.map((token) => digitWords[token]).join("")), 999);
+  }
+
   let total = 0;
   let heardNumber = false;
 
@@ -782,6 +821,18 @@ function extractSpokenNumber(transcript) {
   }
 
   return heardNumber ? Math.min(total, 999) : null;
+}
+
+function getSpokenAnswerMatches(event) {
+  return Array.from(event.results)
+    .slice(event.resultIndex)
+    .flatMap((result) =>
+      Array.from(result).map((alternative) => ({
+        answer: extractSpokenNumber(alternative.transcript),
+        isFinal: result.isFinal,
+        transcript: alternative.transcript
+      }))
+    );
 }
 
 function hasInputAnswer() {
@@ -922,6 +973,12 @@ elements.restartButton.addEventListener("click", () => startGame());
 elements.pauseButton.addEventListener("click", togglePause);
 elements.soundButton.addEventListener("click", toggleSound);
 elements.voiceButton.addEventListener("click", toggleVoiceListening);
+elements.voiceFallbackInput.addEventListener("input", handleVoiceFallbackInput);
+elements.voiceFallbackInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    handleVoiceFallbackInput();
+  }
+});
 elements.voiceKeyboardButton.addEventListener("click", switchToKeyboardMode);
 elements.clearButton.addEventListener("click", clearInput);
 elements.submitButton.addEventListener("click", submitAnswer);
