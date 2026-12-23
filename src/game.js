@@ -10,7 +10,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-8";
+} from "./gameLogic.js?v=mobile-ui-9";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -23,7 +23,6 @@ const elements = {
   playfield: document.querySelector("#playfield"),
   startOverlay: document.querySelector("#startOverlay"),
   gameOverOverlay: document.querySelector("#gameOverOverlay"),
-  startButton: document.querySelector("#startButton"),
   restartButton: document.querySelector("#restartButton"),
   pauseButton: document.querySelector("#pauseButton"),
   soundButton: document.querySelector("#soundButton"),
@@ -39,6 +38,11 @@ const elements = {
   missionProgress: document.querySelector("#missionProgress"),
   dangerFill: document.querySelector("#dangerFill"),
   toast: document.querySelector("#toast"),
+  keyboardModeButton: document.querySelector("#keyboardModeButton"),
+  voiceModeButton: document.querySelector("#voiceModeButton"),
+  voiceSupportText: document.querySelector("#voiceSupportText"),
+  voiceButton: document.querySelector("#voiceButton"),
+  voiceStatus: document.querySelector("#voiceStatus"),
   endTitle: document.querySelector("#endTitle"),
   endScore: document.querySelector("#endScore"),
   endStreak: document.querySelector("#endStreak"),
@@ -57,6 +61,13 @@ let soundEnabled = loadSoundPreference();
 let audioContext = null;
 let audioMaster = null;
 let lastDangerSound = 0;
+let inputMode = "keyboard";
+let recognition = null;
+let isListening = false;
+let shouldAutoListen = false;
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const supportsVoiceInput = Boolean(SpeechRecognition);
 
 function syncViewportHeight() {
   const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
@@ -65,6 +76,7 @@ function syncViewportHeight() {
 
 function syncGameStatus() {
   document.body.dataset.gameStatus = state.status;
+  document.body.dataset.inputMode = inputMode;
 }
 
 function loadSoundPreference() {
@@ -244,7 +256,10 @@ function saveBests() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(bests));
 }
 
-function startGame() {
+function startGame(mode = inputMode) {
+  const requestedMode = mode === "voice" || mode === "keyboard" ? mode : inputMode;
+  inputMode = supportsVoiceInput || requestedMode !== "voice" ? requestedMode : "keyboard";
+  shouldAutoListen = inputMode === "voice";
   state = createInitialState();
   shipId = 1;
   inputValue = "";
@@ -255,15 +270,21 @@ function startGame() {
   elements.startOverlay.classList.add("hidden");
   elements.gameOverOverlay.classList.add("hidden");
   updateAnswerDisplay();
+  updateInputModeUi();
   updateHud();
   spawnShip();
   if (animationId) cancelAnimationFrame(animationId);
   state.lastFrame = performance.now();
   animationId = requestAnimationFrame(tick);
+
+  if (inputMode === "voice") {
+    startVoiceListening();
+  }
 }
 
 function endGame(reason = "overload") {
   if (state.status === "ended") return;
+  stopVoiceListening();
   state.status = "ended";
   syncGameStatus();
   playSound("gameover");
@@ -296,8 +317,13 @@ function togglePause() {
     state.lastFrame = performance.now();
     animationId = requestAnimationFrame(tick);
     showToast("Back in orbit");
+    if (inputMode === "voice") {
+      shouldAutoListen = true;
+      startVoiceListening();
+    }
   } else {
     playSound("toggle");
+    stopVoiceListening();
     if (animationId) cancelAnimationFrame(animationId);
     showToast("Paused");
   }
@@ -509,7 +535,6 @@ function checkGameOver(profile) {
 
 function submitAnswer() {
   if (state.status === "idle") {
-    startGame();
     return;
   }
 
@@ -552,8 +577,7 @@ function submitAnswer() {
 
 function appendDigit(digit) {
   if (state.status === "idle") {
-    elements.startOverlay.classList.add("hidden");
-    startGame();
+    return;
   }
 
   if (state.status !== "running") return;
@@ -571,6 +595,179 @@ function clearInput() {
 function updateAnswerDisplay() {
   elements.answerDisplay.textContent = inputValue || "0";
   elements.answerDisplay.classList.toggle("has-lock", getLockedShips().length > 0);
+}
+
+function updateInputModeUi() {
+  syncGameStatus();
+  const hasStarted = state.status !== "idle";
+
+  elements.keyboardModeButton.classList.toggle("is-selected", hasStarted && inputMode === "keyboard");
+  elements.voiceModeButton.classList.toggle("is-selected", hasStarted && inputMode === "voice");
+  elements.voiceButton.classList.toggle("is-listening", isListening);
+  elements.voiceButton.setAttribute("aria-label", isListening ? "Stop listening" : "Listen for answer");
+
+  if (!supportsVoiceInput) {
+    elements.voiceModeButton.disabled = true;
+    elements.voiceSupportText.classList.remove("hidden");
+  }
+}
+
+function createRecognition() {
+  if (!supportsVoiceInput) return null;
+  if (recognition) return recognition;
+
+  recognition = new SpeechRecognition();
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.lang = navigator.language || "en-US";
+
+  recognition.addEventListener("start", () => {
+    isListening = true;
+    elements.voiceStatus.textContent = "Listening";
+    updateInputModeUi();
+  });
+
+  recognition.addEventListener("result", (event) => {
+    const transcript = Array.from(event.results)
+      .map((result) => result[0]?.transcript ?? "")
+      .join(" ");
+    const answer = extractSpokenNumber(transcript);
+
+    if (answer === null) {
+      elements.voiceStatus.textContent = "Say a number";
+      return;
+    }
+
+    inputValue = String(answer);
+    updateAnswerDisplay();
+    updateLockOn();
+    submitAnswer();
+    elements.voiceStatus.textContent = `Heard ${answer}`;
+  });
+
+  recognition.addEventListener("error", (event) => {
+    isListening = false;
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      shouldAutoListen = false;
+      elements.voiceStatus.textContent = "Microphone blocked";
+    } else {
+      elements.voiceStatus.textContent = "Tap mic to retry";
+    }
+    updateInputModeUi();
+  });
+
+  recognition.addEventListener("end", () => {
+    isListening = false;
+    updateInputModeUi();
+
+    if (shouldAutoListen && inputMode === "voice" && state.status === "running") {
+      window.setTimeout(startVoiceListening, 260);
+    }
+  });
+
+  return recognition;
+}
+
+function startVoiceListening() {
+  if (!supportsVoiceInput || inputMode !== "voice" || state.status !== "running" || isListening) return;
+
+  const listener = createRecognition();
+  if (!listener) return;
+
+  try {
+    listener.start();
+  } catch {
+    elements.voiceStatus.textContent = "Tap mic to retry";
+    isListening = false;
+    updateInputModeUi();
+  }
+}
+
+function stopVoiceListening() {
+  shouldAutoListen = false;
+  if (!recognition || !isListening) return;
+
+  try {
+    recognition.stop();
+  } catch {
+    isListening = false;
+  }
+
+  updateInputModeUi();
+}
+
+function toggleVoiceListening() {
+  if (inputMode !== "voice") return;
+
+  if (isListening) {
+    stopVoiceListening();
+    elements.voiceStatus.textContent = "Paused listening";
+    return;
+  }
+
+  shouldAutoListen = true;
+  startVoiceListening();
+}
+
+function extractSpokenNumber(transcript) {
+  const digits = transcript.match(/\d{1,3}/);
+  if (digits) return Number(digits[0]);
+
+  const tokens = transcript
+    .toLowerCase()
+    .replace(/[^a-z\s-]/g, " ")
+    .replace(/-/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const values = {
+    zero: 0,
+    oh: 0,
+    one: 1,
+    two: 2,
+    too: 2,
+    three: 3,
+    four: 4,
+    for: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+    eleven: 11,
+    twelve: 12,
+    thirteen: 13,
+    fourteen: 14,
+    fifteen: 15,
+    sixteen: 16,
+    seventeen: 17,
+    eighteen: 18,
+    nineteen: 19,
+    twenty: 20,
+    thirty: 30,
+    forty: 40,
+    fifty: 50,
+    sixty: 60,
+    seventy: 70,
+    eighty: 80,
+    ninety: 90
+  };
+  let total = 0;
+  let heardNumber = false;
+
+  for (const token of tokens) {
+    if (token === "hundred" && heardNumber) {
+      total *= 100;
+      continue;
+    }
+
+    if (token in values) {
+      total += values[token];
+      heardNumber = true;
+    }
+  }
+
+  return heardNumber ? Math.min(total, 999) : null;
 }
 
 function hasInputAnswer() {
@@ -676,6 +873,10 @@ function getElapsedSeconds(now = state.now) {
 }
 
 function handleKeydown(event) {
+  if (inputMode !== "keyboard" && event.key.toLowerCase() !== "p") {
+    return;
+  }
+
   if (event.key >= "0" && event.key <= "9") {
     appendDigit(event.key);
     return;
@@ -701,10 +902,12 @@ document.querySelectorAll("[data-digit]").forEach((button) => {
   button.addEventListener("click", () => appendDigit(button.dataset.digit));
 });
 
-elements.startButton.addEventListener("click", startGame);
-elements.restartButton.addEventListener("click", startGame);
+elements.keyboardModeButton.addEventListener("click", () => startGame("keyboard"));
+elements.voiceModeButton.addEventListener("click", () => startGame("voice"));
+elements.restartButton.addEventListener("click", () => startGame());
 elements.pauseButton.addEventListener("click", togglePause);
 elements.soundButton.addEventListener("click", toggleSound);
+elements.voiceButton.addEventListener("click", toggleVoiceListening);
 elements.clearButton.addEventListener("click", clearInput);
 elements.submitButton.addEventListener("click", submitAnswer);
 window.addEventListener("keydown", handleKeydown);
@@ -720,4 +923,5 @@ window.visualViewport?.addEventListener("scroll", syncViewportHeight);
 syncViewportHeight();
 syncGameStatus();
 updateSoundButton();
+updateInputModeUi();
 updateHud();
