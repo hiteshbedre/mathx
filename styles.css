@@ -338,6 +338,18 @@ h1 {
   transform: scaleX(-1);
 }
 
+.moving-down .ship-trail {
+  top: -26%;
+  left: 33%;
+  width: 34%;
+  height: 42%;
+  border-radius: 999px 999px 0 0;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 7px, rgba(255, 255, 255, 0.2) 8px 10px),
+    linear-gradient(180deg, transparent, rgba(255, 230, 109, 0.7), rgba(19, 242, 209, 0.9));
+  transform: none;
+}
+
 .ship::after {
   content: "";
   position: absolute;
@@ -1136,7 +1148,7 @@ button:focus-visible {
   }
 
   .answer-console {
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto;
     align-content: start;
     gap: 5px;
     padding: 7px;
@@ -1153,21 +1165,21 @@ button:focus-visible {
 
   .keypad {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-auto-rows: clamp(40px, 5.6svh, 44px);
+    grid-auto-rows: clamp(46px, 7svh, 54px);
     gap: 5px;
   }
 
   .keypad button {
-    height: clamp(40px, 5.6svh, 44px);
-    min-height: clamp(40px, 5.6svh, 44px);
+    height: clamp(46px, 7svh, 54px);
+    min-height: clamp(46px, 7svh, 54px);
     padding: 0;
     border-radius: 6px;
-    font-size: 1.05rem;
+    font-size: 1.14rem;
   }
 
   .utility-key,
   .submit-key {
-    font-size: 0.98rem;
+    font-size: 1.04rem;
   }
 
   .answer-display {
@@ -1186,22 +1198,7 @@ button:focus-visible {
   }
 
   .mission-panel {
-    grid-template-columns: 24px minmax(0, 1fr) auto;
-    min-height: 38px;
-    gap: 7px;
-    padding: 6px 8px;
-    border-radius: 7px;
-  }
-
-  .mission-panel span {
-    width: 24px;
-    height: 24px;
-    font-size: 0.9rem;
-  }
-
-  .mission-panel p,
-  .mission-panel strong {
-    font-size: 0.88rem;
+    display: none;
   }
 
   .launch-panel {
@@ -1258,23 +1255,13 @@ button:focus-visible {
     gap: 6px;
   }
 
-  .mission-panel {
-    min-height: 36px;
-    padding: 6px 8px;
-  }
-
-  .mission-panel span {
-    width: 22px;
-    height: 22px;
-  }
-
   .keypad button {
-    height: clamp(36px, 5.4svh, 40px);
-    min-height: clamp(36px, 5.4svh, 40px);
+    height: clamp(42px, 6.8svh, 48px);
+    min-height: clamp(42px, 6.8svh, 48px);
   }
 
   .keypad {
-    grid-auto-rows: clamp(36px, 5.4svh, 40px);
+    grid-auto-rows: clamp(42px, 6.8svh, 48px);
   }
 
   .overlay {

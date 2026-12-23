@@ -10,12 +10,14 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-6";
+} from "./gameLogic.js?v=mobile-ui-8";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
 const CLEAR_ANIMATION_MS = 520;
 const GAME_OVER_RATIO = 0.85;
+const VERTICAL_SPAWN_BASE_CHANCE = 0.24;
+const VERTICAL_SPAWN_MAX_CHANCE = 0.36;
 
 const elements = {
   playfield: document.querySelector("#playfield"),
@@ -341,8 +343,23 @@ function updateShip(ship, delta, difficulty, field) {
   }
 
   const seconds = delta / 1000;
-  const nextX = ship.x + ship.vx * seconds;
   const wave = Math.sin((state.now + ship.phase) / 820) * ship.drift;
+
+  if (ship.axis === "vertical") {
+    const nextY = ship.y + ship.vy * seconds;
+    const y = nextY > field.height + ship.size * 0.45 ? -ship.size * 0.45 : nextY;
+    const x = Math.max(8, Math.min(field.width - ship.size - 8, ship.baseX + wave));
+
+    return {
+      ...ship,
+      x,
+      y,
+      size: ship.size + difficulty.growthPerSecond * seconds,
+      bumped: false
+    };
+  }
+
+  const nextX = ship.x + ship.vx * seconds;
   let vx = ship.vx;
   let x = nextX;
 
@@ -370,12 +387,25 @@ function spawnShip() {
   const activeAnswers = state.ships.filter((ship) => ship.state === "active").map((ship) => ship.answer);
   const problem = generateAdditionProblem(difficulty, activeAnswers);
   const size = getShipSize(difficulty, profile);
-  const lanes = Math.max(3, Math.floor(field.height / 92));
-  const lane = Math.floor(Math.random() * lanes);
-  const baseY = 20 + lane * Math.max(64, (field.height - 80) / lanes);
+  const verticalChance = Math.min(
+    VERTICAL_SPAWN_MAX_CHANCE,
+    VERTICAL_SPAWN_BASE_CHANCE + difficulty.tier * 0.025
+  );
+  const axis = field.height > 260 && Math.random() < verticalChance ? "vertical" : "horizontal";
+  const isVertical = axis === "vertical";
+  const horizontalLanes = Math.max(3, Math.floor(field.height / 92));
+  const verticalLanes = Math.max(3, Math.floor(field.width / 112));
+  const lane = Math.floor(Math.random() * (isVertical ? verticalLanes : horizontalLanes));
+  const baseY = isVertical ? -size * 0.28 : 20 + lane * Math.max(64, (field.height - 80) / horizontalLanes);
+  const baseX = isVertical ? 10 + lane * Math.max(72, (field.width - 52) / verticalLanes) : 0;
   const fromLeft = Math.random() > 0.5;
-  const x = fromLeft ? -size * 0.2 : field.width - size * 0.8;
-  const vx = (fromLeft ? 1 : -1) * (difficulty.speed + Math.random() * 18);
+  const x = isVertical
+    ? Math.max(8, Math.min(field.width - size - 8, baseX))
+    : fromLeft
+      ? -size * 0.2
+      : field.width - size * 0.8;
+  const vx = isVertical ? 0 : (fromLeft ? 1 : -1) * (difficulty.speed + Math.random() * 18);
+  const vy = isVertical ? difficulty.speed * 0.74 + Math.random() * 14 : 0;
   const dangerSize = field.width * GAME_OVER_RATIO;
   const element = document.createElement("div");
   const trail = document.createElement("span");
@@ -408,10 +438,13 @@ function spawnShip() {
   state.ships.push({
     id: shipId++,
     ...problem,
+    axis,
     x,
     y: baseY,
+    baseX,
     baseY,
     vx,
+    vy,
     drift: 8 + Math.random() * 16,
     phase: Math.random() * 1000,
     size,
@@ -432,18 +465,22 @@ function renderShips() {
 
     const dangerRatio = ship.size / ship.dangerSize;
     const isLocked = hasInputAnswer() && ship.state === "active" && ship.answer === Number(inputValue);
-    const tilt = Math.max(-9, Math.min(9, ship.vx / 5));
+    const tilt =
+      ship.axis === "vertical"
+        ? Math.sin((state.now + ship.phase) / 700) * 3
+        : Math.max(-9, Math.min(9, ship.vx / 5));
 
     ship.element.style.setProperty("--x", `${ship.x}px`);
     ship.element.style.setProperty("--y", `${ship.y}px`);
     ship.element.style.setProperty("--size", `${ship.size}px`);
     ship.element.style.setProperty("--scale", ship.state === "clearing" ? "1" : "1");
     ship.element.style.setProperty("--tilt", `${tilt}deg`);
-    ship.element.style.setProperty("--dir", ship.vx >= 0 ? "1" : "-1");
+    ship.element.style.setProperty("--dir", ship.axis === "vertical" || ship.vx >= 0 ? "1" : "-1");
     ship.element.classList.toggle("clearing", ship.state === "clearing");
     ship.element.classList.toggle("danger", dangerRatio > 0.68);
     ship.element.classList.toggle("locked", isLocked);
-    ship.element.classList.toggle("moving-left", ship.vx < 0);
+    ship.element.classList.toggle("moving-left", ship.axis !== "vertical" && ship.vx < 0);
+    ship.element.classList.toggle("moving-down", ship.axis === "vertical");
 
     if (ship.state === "active" && dangerRatio > 0.72 && !ship.audioWarned) {
       ship.audioWarned = true;
