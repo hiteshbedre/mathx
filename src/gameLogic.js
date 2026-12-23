@@ -288,11 +288,11 @@ export function extractSpokenAnswers(transcript, maxExpectedAnswer = 100) {
   const tokens = tokenizeVoiceText(text);
   const directAnswer = parseVoiceNumberTokens(tokens);
   const digitSequence = getSingleDigitSequence(tokens);
-  if (digitSequence.length > 1 && Number(digitSequence.join("")) > maxExpectedAnswer) {
+  if (digitSequence.length > 2 && Number(digitSequence.join("")) > maxExpectedAnswer) {
     return digitSequence;
   }
 
-  if (tokens.length === 1 && /^\d{2,3}$/.test(tokens[0]) && Number(tokens[0]) > maxExpectedAnswer) {
+  if (tokens.length === 1 && /^\d{3}$/.test(tokens[0]) && Number(tokens[0]) > maxExpectedAnswer) {
     return tokens[0].split("").map(Number);
   }
 

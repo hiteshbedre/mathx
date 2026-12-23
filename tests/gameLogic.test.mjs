@@ -148,6 +148,8 @@ test("rank and accuracy helpers are stable", () => {
 test("voice input keeps natural multi-digit answers together", () => {
   assert.deepEqual(extractSpokenAnswers("twelve", 18), [12]);
   assert.deepEqual(extractSpokenAnswers("twenty one", 26), [21]);
+  assert.deepEqual(extractSpokenAnswers("18", 10), [18]);
+  assert.deepEqual(extractSpokenAnswers("one eight", 10), [18]);
   assert.equal(extractSpokenNumber("one two", 18), 12);
 });
 
