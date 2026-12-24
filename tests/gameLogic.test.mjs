@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   applyAnswer,
   chooseBestSpokenAnswerCandidate,
+  createPerformanceProfile,
   extractSpokenAnswers,
   extractSpokenNumber,
   generateAdditionProblem,
@@ -12,7 +13,8 @@ import {
   getRankProgress,
   getMatchingSpokenAnswers,
   getScoreMathTier,
-  getViewportProfile
+  getViewportProfile,
+  updatePerformanceProfile
 } from "../src/gameLogic.js";
 
 test("generateAdditionProblem returns valid addition within range", () => {
@@ -131,6 +133,36 @@ test("score thresholds increase math complexity every 50 points", () => {
     [0, 50, 100, 150, 200].map((score) => getDifficulty(0, 0, 0, score).sumMax),
     [10, 18, 26, 34, 42]
   );
+});
+
+test("adaptive difficulty rewards confident fast play", () => {
+  let profile = createPerformanceProfile();
+  for (let index = 0; index < 8; index += 1) {
+    profile = updatePerformanceProfile(profile, { matches: 1, reactionMs: 1800, activeCount: 3 });
+  }
+
+  const base = getDifficulty(24, 8, 60, 100);
+  const adaptive = getDifficulty(24, 8, 60, 100, profile);
+
+  assert.ok(profile.skill > 0);
+  assert.ok(adaptive.spawnMs < base.spawnMs);
+  assert.ok(adaptive.targetActive >= base.targetActive);
+  assert.ok(adaptive.sumMax >= base.sumMax);
+});
+
+test("adaptive difficulty eases pressure after repeated misses", () => {
+  let profile = createPerformanceProfile();
+  for (let index = 0; index < 4; index += 1) {
+    profile = updatePerformanceProfile(profile, { matches: 0, activeCount: 6 });
+  }
+
+  const base = getDifficulty(24, 0, 80, 150);
+  const adaptive = getDifficulty(24, 0, 80, 150, profile);
+
+  assert.ok(profile.skill < 0);
+  assert.ok(adaptive.spawnMs > base.spawnMs);
+  assert.ok(adaptive.targetActive < base.targetActive);
+  assert.ok(adaptive.sumMax < base.sumMax);
 });
 
 test("viewport profile sets overload thresholds by screen width", () => {

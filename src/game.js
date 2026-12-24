@@ -2,6 +2,7 @@ import {
   applyAnswer,
   chooseBestSpokenAnswerCandidate,
   chooseMission,
+  createPerformanceProfile,
   extractSpokenAnswers,
   generateAdditionProblem,
   getAccuracy,
@@ -12,8 +13,9 @@ import {
   getRank,
   getRankProgress,
   getShipSize,
-  getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-18";
+  getViewportProfile,
+  updatePerformanceProfile
+} from "./gameLogic.js?v=mobile-ui-19";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -247,6 +249,7 @@ function createInitialState() {
     attempts: 0,
     saves: 0,
     lastCombo: 0,
+    performance: createPerformanceProfile(),
     completedMissions: 0,
     mission: chooseMission(0),
     ships: []
@@ -360,7 +363,7 @@ function tick(now) {
 
   const field = getFieldMetrics();
   const profile = getViewportProfile(field.width);
-  const difficulty = getDifficulty(state.clears, state.streak, getElapsedSeconds(now), state.score);
+  const difficulty = getDifficulty(state.clears, state.streak, getElapsedSeconds(now), state.score, state.performance);
   const activeShips = state.ships.filter((ship) => ship.state === "active");
 
   if (
@@ -431,7 +434,13 @@ function spawnShip() {
   if (field.width <= 0 || field.height <= 0) return;
 
   const profile = getViewportProfile(field.width);
-  const difficulty = getDifficulty(state.clears, state.streak, getElapsedSeconds(state.now), state.score);
+  const difficulty = getDifficulty(
+    state.clears,
+    state.streak,
+    getElapsedSeconds(state.now),
+    state.score,
+    state.performance
+  );
   const activeAnswers = state.ships.filter((ship) => ship.state === "active").map((ship) => ship.answer);
   const problem = generateAdditionProblem(difficulty, activeAnswers);
   const size = getShipSize(difficulty, profile);
@@ -498,6 +507,7 @@ function spawnShip() {
     size,
     startSize: size,
     dangerSize,
+    spawnedAt: state.now,
     state: "active",
     element,
     clearedAt: 0,
@@ -556,6 +566,16 @@ function checkGameOver(profile) {
   }
 }
 
+function getAverageReactionMs(matches) {
+  if (matches.length === 0) return null;
+
+  const total = matches.reduce(
+    (sum, ship) => sum + Math.max(0, state.now - (ship.spawnedAt ?? state.startTime)),
+    0
+  );
+  return total / matches.length;
+}
+
 function submitAnswer() {
   if (state.status === "idle") {
     return;
@@ -567,8 +587,18 @@ function submitAnswer() {
   const beforeShips = state.ships;
   const matches = beforeShips.filter((ship) => ship.state === "active" && ship.answer === answer);
   const closeSave = matches.some((ship) => ship.size / ship.dangerSize >= 0.72);
+  const activeCount = beforeShips.filter((ship) => ship.state === "active").length;
+  const reactionMs = getAverageReactionMs(matches);
 
   markClearingShips(matches, closeSave);
+  state = {
+    ...state,
+    performance: updatePerformanceProfile(state.performance, {
+      matches: matches.length,
+      reactionMs,
+      activeCount
+    })
+  };
   state = applyAnswer(state, answer);
   inputValue = "";
 
@@ -849,7 +879,7 @@ function switchToKeyboardMode() {
 }
 
 function getVoiceMaxExpectedAnswer() {
-  return getDifficulty(state.clears, state.streak, getElapsedSeconds(), state.score).sumMax;
+  return getDifficulty(state.clears, state.streak, getElapsedSeconds(), state.score, state.performance).sumMax;
 }
 
 function getActiveAnswers() {

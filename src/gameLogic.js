@@ -39,23 +39,83 @@ export function getScoreMathTier(score) {
   return Math.floor(score / 50);
 }
 
-export function getDifficulty(clears, streak = 0, elapsedSeconds = 0, score = 0) {
+export function createPerformanceProfile() {
+  return {
+    skill: 0,
+    reactionMs: 5500,
+    correct: 0,
+    wrong: 0
+  };
+}
+
+export function updatePerformanceProfile(profile = createPerformanceProfile(), result = {}) {
+  const current = profile ?? createPerformanceProfile();
+  const matches = result.matches ?? 0;
+  const reactionMs = Number.isFinite(result.reactionMs) ? result.reactionMs : current.reactionMs;
+  const activeCount = result.activeCount ?? 0;
+  const isCorrect = matches > 0;
+  const reactionBonus =
+    reactionMs <= 2200 ? 0.75 : reactionMs <= 4200 ? 0.35 : reactionMs <= 7000 ? 0 : -0.45;
+  const comboBonus = Math.min(0.35, Math.max(0, matches - 1) * 0.12);
+  const pressurePenalty = Math.min(0.35, activeCount * 0.04);
+  const delta = isCorrect ? 0.38 + reactionBonus + comboBonus : -1.2 - pressurePenalty;
+  const skill = clamp(current.skill * 0.86 + delta, -5, 9);
+
+  return {
+    skill,
+    reactionMs: isCorrect ? Math.round(current.reactionMs * 0.72 + reactionMs * 0.28) : current.reactionMs,
+    correct: current.correct + (isCorrect ? 1 : 0),
+    wrong: current.wrong + (isCorrect ? 0 : 1)
+  };
+}
+
+export function getAdaptiveDifficulty(profile) {
+  if (!profile) {
+    return {
+      skill: 0,
+      pressureOffset: 0,
+      mathTierOffset: 0,
+      spawnScale: 1,
+      speedScale: 1,
+      growthScale: 1,
+      activeOffset: 0
+    };
+  }
+
+  const skill = clamp(profile.skill ?? 0, -5, 9);
+  const struggling = clamp(-skill / 5, 0, 1);
+  const confident = clamp(skill / 9, 0, 1);
+
+  return {
+    skill,
+    pressureOffset: Math.floor(confident * 3) - Math.ceil(struggling * 3),
+    mathTierOffset: confident > 0.72 ? 1 : struggling > 0.42 ? -1 : 0,
+    spawnScale: 1 + struggling * 0.34 - confident * 0.18,
+    speedScale: 1 - struggling * 0.18 + confident * 0.13,
+    growthScale: 1 - struggling * 0.28 + confident * 0.16,
+    activeOffset: Math.round(confident * 2) - Math.ceil(struggling * 2)
+  };
+}
+
+export function getDifficulty(clears, streak = 0, elapsedSeconds = 0, score = 0, performance = null) {
   const clearTier = Math.floor(clears / 8);
   const streakPressure = Math.floor(streak / 10);
   const timePressure = Math.floor(elapsedSeconds / 25);
-  const pressureTier = clearTier + streakPressure + timePressure;
-  const mathTier = getScoreMathTier(score);
+  const adaptive = getAdaptiveDifficulty(performance);
+  const pressureTier = clamp(clearTier + streakPressure + timePressure + adaptive.pressureOffset, 0, 24);
+  const mathTier = clamp(getScoreMathTier(score) + adaptive.mathTierOffset, 0, 12);
   const sumMin = mathTier < 3 ? 2 + mathTier : 7 + mathTier;
   const sumMax = clamp(10 + mathTier * 8, 10, 100);
 
   return {
     tier: pressureTier,
     mathTier,
+    skill: adaptive.skill,
     timePressure,
-    spawnMs: clamp(2200 - pressureTier * 120, 650, 2200),
-    speed: 24 + pressureTier * 4.2,
-    growthPerSecond: 5.8 + pressureTier * 0.6,
-    targetActive: clamp(3 + Math.floor(pressureTier / 2), 3, 11),
+    spawnMs: clamp((2200 - pressureTier * 120) * adaptive.spawnScale, 650, 2700),
+    speed: (24 + pressureTier * 4.2) * adaptive.speedScale,
+    growthPerSecond: (5.8 + pressureTier * 0.6) * adaptive.growthScale,
+    targetActive: clamp(3 + Math.floor(pressureTier / 2) + adaptive.activeOffset, 2, 11),
     sumMin,
     sumMax
   };
