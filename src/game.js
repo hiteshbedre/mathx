@@ -13,7 +13,7 @@ import {
   getRankProgress,
   getShipSize,
   getViewportProfile
-} from "./gameLogic.js?v=mobile-ui-17";
+} from "./gameLogic.js?v=mobile-ui-18";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -82,6 +82,7 @@ let lastVoiceSubmittedAt = 0;
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
 const voiceDebugEnabled = new URLSearchParams(window.location.search).has("voiceDebug");
+const voiceModeEnabled = voiceDebugEnabled;
 
 function syncViewportHeight() {
   const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
@@ -271,7 +272,8 @@ function saveBests() {
 }
 
 function startGame(mode = inputMode) {
-  const requestedMode = mode === "voice" || mode === "keyboard" ? mode : inputMode;
+  const normalizedMode = mode === "voice" || mode === "keyboard" ? mode : inputMode;
+  const requestedMode = normalizedMode === "voice" && !voiceModeEnabled ? "keyboard" : normalizedMode;
   inputMode = requestedMode;
   shouldAutoListen = false;
   clearVoiceAnswerQueue();
@@ -623,6 +625,8 @@ function updateInputModeUi() {
   syncGameStatus();
   const hasStarted = state.status !== "idle";
 
+  elements.voiceModeButton.hidden = !voiceModeEnabled;
+  elements.voiceModeButton.parentElement.classList.toggle("keyboard-only", !voiceModeEnabled);
   elements.keyboardModeButton.classList.toggle("is-selected", hasStarted && inputMode === "keyboard");
   elements.voiceModeButton.classList.toggle("is-selected", hasStarted && inputMode === "voice");
   elements.voiceButton.classList.toggle("is-listening", isListening);
@@ -630,13 +634,8 @@ function updateInputModeUi() {
   elements.voiceButton.setAttribute("aria-pressed", isListening ? "true" : "false");
   elements.voiceButton.setAttribute("aria-label", isListening ? "Stop listening" : "Listen for answer");
 
-  if (!supportsVoiceInput) {
-    elements.voiceSupportText.classList.remove("hidden");
-  }
-
-  if (voiceDebugEnabled) {
-    elements.voiceDiagnostics.classList.remove("hidden");
-  }
+  elements.voiceSupportText.classList.toggle("hidden", !voiceDebugEnabled || supportsVoiceInput);
+  elements.voiceDiagnostics.classList.toggle("hidden", !voiceDebugEnabled);
 }
 
 function createRecognition() {
@@ -1024,7 +1023,10 @@ document.querySelectorAll("[data-digit]").forEach((button) => {
 });
 
 elements.keyboardModeButton.addEventListener("click", () => startGame("keyboard"));
-elements.voiceModeButton.addEventListener("click", () => startGame("voice"));
+elements.voiceModeButton.addEventListener("click", () => {
+  if (!voiceModeEnabled) return;
+  startGame("voice");
+});
 elements.restartButton.addEventListener("click", () => startGame());
 elements.pauseButton.addEventListener("click", togglePause);
 elements.soundButton.addEventListener("click", toggleSound);

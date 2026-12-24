@@ -31,6 +31,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   min-height: 100%;
@@ -604,6 +608,10 @@ h1 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 22px;
+}
+
+.mode-picker.keyboard-only {
+  grid-template-columns: 1fr;
 }
 
 .mode-option {
