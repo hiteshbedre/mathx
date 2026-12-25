@@ -15,10 +15,11 @@ import {
   getShipSize,
   getViewportProfile,
   updatePerformanceProfile
-} from "./gameLogic.js?v=mobile-ui-19";
+} from "./gameLogic.js?v=mobile-ui-25";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
+const TUNING_STORAGE_KEY = "mathx.tuningSession.v1";
 const CLEAR_ANIMATION_MS = 520;
 const GAME_OVER_RATIO = 0.85;
 const VERTICAL_SPAWN_BASE_CHANCE = 0.24;
@@ -43,6 +44,8 @@ const elements = {
   missionText: document.querySelector("#missionText"),
   missionProgress: document.querySelector("#missionProgress"),
   dangerFill: document.querySelector("#dangerFill"),
+  skyPressureLabel: document.querySelector("#skyPressureLabel"),
+  skyPressureValue: document.querySelector("#skyPressureValue"),
   toast: document.querySelector("#toast"),
   keyboardModeButton: document.querySelector("#keyboardModeButton"),
   voiceModeButton: document.querySelector("#voiceModeButton"),
@@ -80,11 +83,14 @@ let lastVoiceCandidates = [];
 let lastSelectedVoiceCandidate = null;
 let lastVoiceSubmittedAnswer = null;
 let lastVoiceSubmittedAt = 0;
+let tuningSession = null;
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
-const voiceDebugEnabled = new URLSearchParams(window.location.search).has("voiceDebug");
+const urlParams = new URLSearchParams(window.location.search);
+const voiceDebugEnabled = urlParams.has("voiceDebug");
 const voiceModeEnabled = voiceDebugEnabled;
+const tuningEnabled = urlParams.has("tuning");
 
 function syncViewportHeight() {
   const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
@@ -110,6 +116,141 @@ function saveSoundPreference() {
   } catch {
     // Sound still works for the session if local storage is unavailable.
   }
+}
+
+function roundMetric(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function getDifficultyTelemetry(difficulty) {
+  return {
+    tier: difficulty.tier,
+    mathTier: difficulty.mathTier,
+    skill: roundMetric(difficulty.skill),
+    spawnMs: Math.round(difficulty.spawnMs),
+    speed: roundMetric(difficulty.speed),
+    growthPerSecond: roundMetric(difficulty.growthPerSecond),
+    targetActive: difficulty.targetActive,
+    sumMin: difficulty.sumMin,
+    sumMax: difficulty.sumMax
+  };
+}
+
+function getShipTelemetry(ship) {
+  return {
+    id: ship.id,
+    problem: ship.text,
+    answer: ship.answer,
+    ageMs: Math.round(Math.max(0, state.now - (ship.spawnedAt ?? state.startTime))),
+    size: Math.round(ship.size),
+    dangerRatio: roundMetric(ship.size / ship.dangerSize),
+    axis: ship.axis
+  };
+}
+
+function summarizeTuningSession(session = tuningSession) {
+  const attempts = session?.events.filter((event) => event.type === "attempt") ?? [];
+  const correct = attempts.filter((event) => event.matches > 0);
+  const wrong = attempts.length - correct.length;
+  const reactionTimes = correct
+    .map((event) => event.reactionMs)
+    .filter((reactionMs) => Number.isFinite(reactionMs));
+  const averageReactionMs =
+    reactionTimes.length > 0
+      ? Math.round(reactionTimes.reduce((sum, reactionMs) => sum + reactionMs, 0) / reactionTimes.length)
+      : null;
+
+  return {
+    attempts: attempts.length,
+    correct: correct.length,
+    wrong,
+    accuracy: attempts.length > 0 ? Math.round((correct.length / attempts.length) * 100) : 100,
+    averageReactionMs,
+    finalScore: attempts.at(-1)?.scoreAfter ?? 0,
+    finalSkill: attempts.at(-1)?.performanceAfter?.skill ?? 0
+  };
+}
+
+function persistTuningSession() {
+  if (!tuningEnabled || !tuningSession) return;
+
+  syncTuningSnapshot();
+
+  try {
+    localStorage.setItem(TUNING_STORAGE_KEY, JSON.stringify(tuningSession));
+  } catch {
+    // Tuning remains available in memory if local storage is unavailable.
+  }
+}
+
+function syncTuningSnapshot() {
+  if (!tuningEnabled || !tuningSession) return;
+
+  let snapshot = document.querySelector("#mathxTuningSnapshot");
+  if (!snapshot) {
+    snapshot = document.createElement("script");
+    snapshot.id = "mathxTuningSnapshot";
+    snapshot.type = "application/json";
+    document.body.appendChild(snapshot);
+  }
+  snapshot.textContent = JSON.stringify(tuningSession);
+}
+
+function exposeTuningTools() {
+  if (!tuningEnabled) return;
+
+  window.mathxTuning = {
+    clear() {
+      localStorage.removeItem(TUNING_STORAGE_KEY);
+      tuningSession = null;
+      return "MathX tuning log cleared";
+    },
+    data() {
+      return tuningSession ?? JSON.parse(localStorage.getItem(TUNING_STORAGE_KEY) ?? "null");
+    },
+    export() {
+      return JSON.stringify(this.data(), null, 2);
+    },
+    summary() {
+      return summarizeTuningSession(this.data());
+    }
+  };
+}
+
+function startTuningSession() {
+  if (!tuningEnabled) return;
+
+  tuningSession = {
+    id: `mathx-${Date.now()}`,
+    version: "mobile-ui-25",
+    startedAt: new Date().toISOString(),
+    userAgent: navigator.userAgent,
+    viewport: {
+      width: window.innerWidth,
+      height: window.innerHeight
+    },
+    events: []
+  };
+  syncTuningSnapshot();
+  exposeTuningTools();
+  logTuningEvent("session-start", {
+    inputMode,
+    viewport: tuningSession.viewport
+  });
+  console.info("[MathX tuning] Logging enabled. Use window.mathxTuning.summary() or export().");
+}
+
+function logTuningEvent(type, payload = {}) {
+  if (!tuningEnabled || !tuningSession) return;
+
+  const event = {
+    type,
+    atMs: Math.round(Math.max(0, performance.now() - state.startTime)),
+    ...payload
+  };
+  tuningSession.events.push(event);
+  persistTuningSession();
+  console.debug(`[MathX tuning] ${JSON.stringify(event)}`);
 }
 
 function updateSoundButton() {
@@ -284,6 +425,7 @@ function startGame(mode = inputMode) {
   lastVoiceSubmittedAnswer = null;
   lastVoiceSubmittedAt = 0;
   state = createInitialState();
+  startTuningSession();
   shipId = 1;
   inputValue = "";
   state.status = "running";
@@ -308,6 +450,15 @@ function startGame(mode = inputMode) {
 
 function endGame(reason = "overload") {
   if (state.status === "ended") return;
+  logTuningEvent("game-end", {
+    reason,
+    score: state.score,
+    streak: state.streak,
+    clears: state.clears,
+    attempts: state.attempts,
+    performance: state.performance,
+    summary: summarizeTuningSession()
+  });
   stopVoiceListening();
   clearVoiceAnswerQueue();
   state.status = "ended";
@@ -429,6 +580,50 @@ function updateShip(ship, delta, difficulty, field) {
   };
 }
 
+function getLaneCenter(index, laneCount, min, max) {
+  if (laneCount <= 1) return (min + max) / 2;
+  return min + (index / (laneCount - 1)) * (max - min);
+}
+
+function getShipLaneCenter(ship, axis) {
+  return axis === "vertical" ? ship.x + ship.size * 0.5 : ship.y + ship.size * 0.31;
+}
+
+function getLaneCrowdingScore(axis, laneCenter, laneSpacing, size) {
+  return state.ships
+    .filter((ship) => ship.state === "active")
+    .reduce((score, ship) => {
+      const distance = Math.abs(getShipLaneCenter(ship, axis) - laneCenter);
+      const dangerRatio = ship.size / ship.dangerSize;
+      const influence = Math.max(laneSpacing, (ship.size + size) * 0.42);
+      const crowding = Math.max(0, 1 - distance / influence);
+      const sameAxisPenalty = ship.axis === axis ? 0.55 : 0;
+      const dangerPenalty = dangerRatio * 1.8;
+
+      return score + crowding * (1.2 + sameAxisPenalty + dangerPenalty);
+    }, 0);
+}
+
+function chooseSpawnLane(axis, laneCount, field, size) {
+  const isVertical = axis === "vertical";
+  const min = isVertical ? 18 + size * 0.5 : 34 + size * 0.31;
+  const max = isVertical
+    ? Math.max(min, field.width - 18 - size * 0.5)
+    : Math.max(min, field.height - 28 - size * 0.31);
+  const laneSpacing = laneCount <= 1 ? max - min : (max - min) / (laneCount - 1);
+  const scored = Array.from({ length: laneCount }, (_, lane) => {
+    const center = getLaneCenter(lane, laneCount, min, max);
+    return {
+      lane,
+      center,
+      score: getLaneCrowdingScore(axis, center, Math.max(72, laneSpacing), size) + Math.random() * 0.18
+    };
+  }).sort((first, second) => first.score - second.score);
+
+  const best = scored.slice(0, Math.min(3, scored.length));
+  return best[Math.floor(Math.random() * best.length)];
+}
+
 function spawnShip() {
   const field = getFieldMetrics();
   if (field.width <= 0 || field.height <= 0) return;
@@ -450,11 +645,12 @@ function spawnShip() {
   );
   const axis = field.height > 260 && Math.random() < verticalChance ? "vertical" : "horizontal";
   const isVertical = axis === "vertical";
-  const horizontalLanes = Math.max(3, Math.floor(field.height / 92));
-  const verticalLanes = Math.max(3, Math.floor(field.width / 112));
-  const lane = Math.floor(Math.random() * (isVertical ? verticalLanes : horizontalLanes));
-  const baseY = isVertical ? -size * 0.28 : 20 + lane * Math.max(64, (field.height - 80) / horizontalLanes);
-  const baseX = isVertical ? 10 + lane * Math.max(72, (field.width - 52) / verticalLanes) : 0;
+  const horizontalLanes = Math.max(3, Math.floor(field.height / 104));
+  const verticalLanes = Math.max(3, Math.floor(field.width / 132));
+  const spawnLane = chooseSpawnLane(axis, isVertical ? verticalLanes : horizontalLanes, field, size);
+  const lane = spawnLane.lane;
+  const baseY = isVertical ? -size * 0.28 : spawnLane.center - size * 0.31;
+  const baseX = isVertical ? spawnLane.center - size * 0.5 : 0;
   const fromLeft = Math.random() > 0.5;
   const x = isVertical
     ? Math.max(8, Math.min(field.width - size - 8, baseX))
@@ -496,6 +692,7 @@ function spawnShip() {
     id: shipId++,
     ...problem,
     axis,
+    lane,
     x,
     y: baseY,
     baseX,
@@ -514,6 +711,17 @@ function spawnShip() {
     bumped: false
   });
 
+  logTuningEvent("spawn", {
+    shipId: shipId - 1,
+    problem: problem.text,
+    answer: problem.answer,
+    axis,
+    lane,
+    size: Math.round(size),
+    activeCount: state.ships.filter((ship) => ship.state === "active").length,
+    difficulty: getDifficultyTelemetry(difficulty)
+  });
+
   state.lastSpawn = state.now;
   updateVoiceDiagnostics();
 }
@@ -524,11 +732,14 @@ function renderShips() {
 
     const dangerRatio = ship.size / ship.dangerSize;
     const isLocked = hasInputAnswer() && ship.state === "active" && ship.answer === Number(inputValue);
+    const layerBoost = (isLocked ? 2200 : 0) + (ship.state === "clearing" ? 3200 : 0);
+    const dangerLayer = Math.round(dangerRatio * 1400 + ship.size);
     const tilt =
       ship.axis === "vertical"
         ? Math.sin((state.now + ship.phase) / 700) * 3
         : Math.max(-9, Math.min(9, ship.vx / 5));
 
+    ship.element.style.zIndex = String(10 + dangerLayer + layerBoost);
     ship.element.style.setProperty("--x", `${ship.x}px`);
     ship.element.style.setProperty("--y", `${ship.y}px`);
     ship.element.style.setProperty("--size", `${ship.size}px`);
@@ -537,6 +748,7 @@ function renderShips() {
     ship.element.style.setProperty("--dir", ship.axis === "vertical" || ship.vx >= 0 ? "1" : "-1");
     ship.element.classList.toggle("clearing", ship.state === "clearing");
     ship.element.classList.toggle("danger", dangerRatio > 0.68);
+    ship.element.classList.toggle("critical", dangerRatio > 0.78);
     ship.element.classList.toggle("locked", isLocked);
     ship.element.classList.toggle("moving-left", ship.axis !== "vertical" && ship.vx < 0);
     ship.element.classList.toggle("moving-down", ship.axis === "vertical");
@@ -585,10 +797,19 @@ function submitAnswer() {
 
   const answer = Number(inputValue);
   const beforeShips = state.ships;
-  const matches = beforeShips.filter((ship) => ship.state === "active" && ship.answer === answer);
+  const activeShipsBefore = beforeShips.filter((ship) => ship.state === "active");
+  const matches = activeShipsBefore.filter((ship) => ship.answer === answer);
   const closeSave = matches.some((ship) => ship.size / ship.dangerSize >= 0.72);
-  const activeCount = beforeShips.filter((ship) => ship.state === "active").length;
+  const activeCount = activeShipsBefore.length;
   const reactionMs = getAverageReactionMs(matches);
+  const difficultyBefore = getDifficulty(
+    state.clears,
+    state.streak,
+    getElapsedSeconds(state.now),
+    state.score,
+    state.performance
+  );
+  const performanceBefore = { ...state.performance };
 
   markClearingShips(matches, closeSave);
   state = {
@@ -600,6 +821,29 @@ function submitAnswer() {
     })
   };
   state = applyAnswer(state, answer);
+  const difficultyAfter = getDifficulty(
+    state.clears,
+    state.streak,
+    getElapsedSeconds(state.now),
+    state.score,
+    state.performance
+  );
+  logTuningEvent("attempt", {
+    answer,
+    matches: matches.length,
+    reactionMs: reactionMs === null ? null : Math.round(reactionMs),
+    activeCount,
+    activeShips: activeShipsBefore.map(getShipTelemetry),
+    matchedShips: matches.map(getShipTelemetry),
+    scoreBefore: state.score - matches.length * 4,
+    scoreAfter: state.score,
+    streakAfter: state.streak,
+    clearsAfter: state.clears,
+    performanceBefore,
+    performanceAfter: state.performance,
+    difficultyBefore: getDifficultyTelemetry(difficultyBefore),
+    difficultyAfter: getDifficultyTelemetry(difficultyAfter)
+  });
   inputValue = "";
 
   const progress = getMissionProgress(state.mission, state);
@@ -656,6 +900,7 @@ function updateInputModeUi() {
   const hasStarted = state.status !== "idle";
 
   elements.voiceModeButton.hidden = !voiceModeEnabled;
+  elements.voiceModeButton.parentElement.classList.toggle("has-voice", voiceModeEnabled);
   elements.voiceModeButton.parentElement.classList.toggle("keyboard-only", !voiceModeEnabled);
   elements.keyboardModeButton.classList.toggle("is-selected", hasStarted && inputMode === "keyboard");
   elements.voiceModeButton.classList.toggle("is-selected", hasStarted && inputMode === "voice");
@@ -986,7 +1231,18 @@ function createScoreChip(text, x, y, variant = "single") {
 function updateHud() {
   const activeShips = state.ships.filter((ship) => ship.state === "active");
   const largestDanger = activeShips.reduce((max, ship) => Math.max(max, ship.size / ship.dangerSize), 0);
+  const profile = getViewportProfile(getFieldMetrics().width);
+  const crowdPressure = activeShips.length / profile.overload;
+  const skyPressure = Math.min(1, Math.max(largestDanger, crowdPressure));
+  const skyPressurePercent = Math.round(skyPressure * 100);
   const missionProgress = Math.min(getMissionProgress(state.mission, state), state.mission.target);
+  const pressureState = skyPressure >= 0.86 ? "critical" : skyPressure >= 0.68 ? "danger" : skyPressure >= 0.48 ? "warn" : "clear";
+  const pressureCopy = {
+    clear: "Sky clear",
+    warn: "Sky filling",
+    danger: "Clear biggest ship",
+    critical: "Sky almost filled"
+  };
 
   elements.score.textContent = String(state.score);
   elements.streak.textContent = String(state.streak);
@@ -997,7 +1253,10 @@ function updateHud() {
   elements.rankMeter.style.width = `${getRankProgress(state.score)}%`;
   elements.missionText.textContent = state.mission.text;
   elements.missionProgress.textContent = `${missionProgress}/${state.mission.target}`;
-  elements.dangerFill.style.width = `${Math.min(100, Math.round(largestDanger * 100))}%`;
+  elements.dangerFill.style.width = `${skyPressurePercent}%`;
+  elements.skyPressureLabel.textContent = pressureCopy[pressureState];
+  elements.skyPressureValue.textContent = `${skyPressurePercent}%`;
+  document.body.dataset.skyPressure = pressureState;
   document.documentElement.style.setProperty("--star-shift", `${(state.now / 90) % 92}px`);
 }
 
@@ -1082,6 +1341,7 @@ window.visualViewport?.addEventListener("scroll", syncViewportHeight);
 
 syncViewportHeight();
 syncGameStatus();
+exposeTuningTools();
 updateSoundButton();
 updateInputModeUi();
 updateVoiceDiagnostics([]);

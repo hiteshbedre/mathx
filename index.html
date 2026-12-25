@@ -8,7 +8,7 @@
       content="MathX is a neon space addition game where quick answers clear growing spacecraft."
     />
     <title>MathX</title>
-    <link rel="stylesheet" href="./styles.css?v=mobile-ui-19" />
+    <link rel="stylesheet" href="./styles.css?v=mobile-ui-25" />
   </head>
   <body>
     <main class="game-shell" aria-label="MathX neon addition game">
@@ -42,8 +42,14 @@
 
         <div id="playfield" class="playfield" aria-label="Active spacecraft area"></div>
 
-        <div class="danger-rail" aria-hidden="true">
-          <div id="dangerFill" class="danger-fill"></div>
+        <div class="sky-pressure" aria-label="Sky pressure">
+          <div class="sky-pressure-label">
+            <span id="skyPressureLabel" aria-live="polite">Sky clear</span>
+            <strong id="skyPressureValue">0%</strong>
+          </div>
+          <div class="danger-rail" aria-hidden="true">
+            <div id="dangerFill" class="danger-fill"></div>
+          </div>
         </div>
 
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -51,15 +57,12 @@
         <section id="startOverlay" class="overlay">
           <div class="launch-panel">
             <p class="mission-kicker">Neon addition arcade</p>
-            <h2>Clear ships before they fill the sky.</h2>
+            <h2>Clear ships before the sky fills.</h2>
             <p class="launch-copy">
-              Tap or type the answer. Every ship with that answer drops at once.
+              Type the answer on desktop or tap the number pad on mobile. One answer clears every matching ship.
             </p>
-            <div class="mode-picker" role="group" aria-label="Choose input mode">
-              <button id="keyboardModeButton" class="mode-option" type="button">
-                <span>Keyboard</span>
-                <small>Tap or type</small>
-              </button>
+            <div class="start-actions" aria-label="Start game">
+              <button id="keyboardModeButton" class="primary-action start-action" type="button">Start flight</button>
               <button id="voiceModeButton" class="mode-option voice-choice" type="button">
                 <span>Voice lab</span>
                 <small>Experimental</small>
@@ -167,6 +170,6 @@
       </aside>
     </main>
 
-    <script type="module" src="./src/game.js?v=mobile-ui-19"></script>
+    <script type="module" src="./src/game.js?v=mobile-ui-25"></script>
   </body>
 </html>

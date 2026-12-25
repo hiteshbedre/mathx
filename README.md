@@ -46,6 +46,14 @@ Run tests:
 npm test
 ```
 
+Run age-profile playtest agents:
+
+```bash
+npm run playtest
+```
+
+The playtest simulates 7, 10, and 15 year old player profiles with different reaction speeds, accuracy, number comfort, and pressure sensitivity.
+
 ## Tech
 
 - HTML, CSS, and vanilla JavaScript.
