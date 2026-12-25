@@ -15,11 +15,12 @@ import {
   getShipSize,
   getViewportProfile,
   updatePerformanceProfile
-} from "./gameLogic.js?v=mobile-ui-25";
+} from "./gameLogic.js?v=mobile-ui-26";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
 const TUNING_STORAGE_KEY = "mathx.tuningSession.v1";
+const SCORE_MILESTONES = [50, 100, 200, 400];
 const CLEAR_ANIMATION_MS = 520;
 const GAME_OVER_RATIO = 0.85;
 const VERTICAL_SPAWN_BASE_CHANCE = 0.24;
@@ -84,6 +85,7 @@ let lastSelectedVoiceCandidate = null;
 let lastVoiceSubmittedAnswer = null;
 let lastVoiceSubmittedAt = 0;
 let tuningSession = null;
+let trackedScoreMilestones = new Set();
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const supportsVoiceInput = Boolean(SpeechRecognition);
@@ -146,6 +148,24 @@ function getShipTelemetry(ship) {
     dangerRatio: roundMetric(ship.size / ship.dangerSize),
     axis: ship.axis
   };
+}
+
+function getViewportKind() {
+  const width = window.innerWidth;
+  if (width < 560) return "mobile";
+  if (width < 920) return "tablet";
+  return "desktop";
+}
+
+function trackAnalyticsEvent(name, props = {}) {
+  if (typeof window.plausible !== "function") return;
+
+  window.plausible(name, {
+    props: {
+      viewport: getViewportKind(),
+      ...props
+    }
+  });
 }
 
 function summarizeTuningSession(session = tuningSession) {
@@ -222,7 +242,7 @@ function startTuningSession() {
 
   tuningSession = {
     id: `mathx-${Date.now()}`,
-    version: "mobile-ui-25",
+    version: "mobile-ui-26",
     startedAt: new Date().toISOString(),
     userAgent: navigator.userAgent,
     viewport: {
@@ -425,6 +445,7 @@ function startGame(mode = inputMode) {
   lastVoiceSubmittedAnswer = null;
   lastVoiceSubmittedAt = 0;
   state = createInitialState();
+  trackedScoreMilestones = new Set();
   startTuningSession();
   shipId = 1;
   inputValue = "";
@@ -437,6 +458,7 @@ function startGame(mode = inputMode) {
   updateAnswerDisplay();
   updateInputModeUi();
   updateHud();
+  trackAnalyticsEvent("Game Start", { input: inputMode });
   spawnShip();
   updateVoiceDiagnostics([]);
   if (animationId) cancelAnimationFrame(animationId);
@@ -473,6 +495,14 @@ function endGame(reason = "overload") {
   elements.endAccuracy.textContent = `${getAccuracy(state.clears, state.attempts)}%`;
   elements.gameOverOverlay.classList.remove("hidden");
   updateHud();
+  trackAnalyticsEvent("Game Over", {
+    reason,
+    input: inputMode,
+    score: state.score,
+    clears: state.clears,
+    attempts: state.attempts,
+    streak: state.bestStreak
+  });
 }
 
 function togglePause() {
@@ -821,6 +851,7 @@ function submitAnswer() {
     })
   };
   state = applyAnswer(state, answer);
+  trackScoreMilestones();
   const difficultyAfter = getDifficulty(
     state.clears,
     state.streak,
@@ -871,6 +902,18 @@ function submitAnswer() {
   updateAnswerDisplay();
   updateHud();
   updateVoiceDiagnostics();
+}
+
+function trackScoreMilestones() {
+  for (const milestone of SCORE_MILESTONES) {
+    if (trackedScoreMilestones.has(milestone) || state.score < milestone) continue;
+
+    trackedScoreMilestones.add(milestone);
+    trackAnalyticsEvent("Score Milestone", {
+      score: milestone,
+      input: inputMode
+    });
+  }
 }
 
 function appendDigit(digit) {
