@@ -161,10 +161,12 @@ export function applyAnswer(state, answer) {
   const largestRatio = Math.max(...matches.map((ship) => ship.size / ship.dangerSize));
   const closeSave = largestRatio >= 0.72;
   const nextStreak = state.streak + 1;
+  const correctAttempts = (state.correctAttempts ?? 0) + 1;
 
   return {
     ...state,
     attempts,
+    correctAttempts,
     score: state.score + matches.length * 4,
     streak: nextStreak,
     bestStreak: Math.max(state.bestStreak, nextStreak),
@@ -194,9 +196,9 @@ export function getRankProgress(score) {
   return Math.round(((score - current.score) / (next.score - current.score)) * 100);
 }
 
-export function getAccuracy(clears, attempts) {
+export function getHitRate(correctAttempts, attempts) {
   if (attempts === 0) return 100;
-  return Math.round((clears / attempts) * 100);
+  return Math.round(clamp((correctAttempts ?? 0) / attempts, 0, 1) * 100);
 }
 
 export function getMissionProgress(mission, state) {

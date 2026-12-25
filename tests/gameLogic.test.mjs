@@ -7,8 +7,8 @@ import {
   extractSpokenAnswers,
   extractSpokenNumber,
   generateAdditionProblem,
-  getAccuracy,
   getDifficulty,
+  getHitRate,
   getRank,
   getRankProgress,
   getMatchingSpokenAnswers,
@@ -44,6 +44,7 @@ test("applyAnswer clears all matching ships and scores per ship", () => {
     bestStreak: 0,
     clears: 0,
     attempts: 0,
+    correctAttempts: 0,
     saves: 0,
     lastCombo: 0,
     ships: [
@@ -57,6 +58,7 @@ test("applyAnswer clears all matching ships and scores per ship", () => {
 
   assert.equal(next.score, 8);
   assert.equal(next.clears, 2);
+  assert.equal(next.correctAttempts, 1);
   assert.equal(next.streak, 1);
   assert.equal(next.lastCombo, 2);
   assert.equal(next.ships.filter((ship) => ship.state === "clearing").length, 2);
@@ -70,6 +72,7 @@ test("applyAnswer does not subtract points on a wrong answer", () => {
     bestStreak: 4,
     clears: 3,
     attempts: 1,
+    correctAttempts: 1,
     saves: 0,
     lastCombo: 1,
     ships: [{ id: 1, answer: 8, state: "active", size: 90, dangerSize: 200 }]
@@ -78,6 +81,7 @@ test("applyAnswer does not subtract points on a wrong answer", () => {
   const next = applyAnswer(state, 9);
 
   assert.equal(next.score, 12);
+  assert.equal(next.correctAttempts, 1);
   assert.equal(next.streak, 0);
   assert.equal(next.ships[0].size, 98);
   assert.equal(next.ships[0].bumped, true);
@@ -91,6 +95,7 @@ test("close saves grant save count without changing score rules", () => {
     bestStreak: 0,
     clears: 0,
     attempts: 0,
+    correctAttempts: 0,
     saves: 0,
     lastCombo: 0,
     ships: [{ id: 1, answer: 8, state: "active", size: 150, dangerSize: 200 }]
@@ -171,12 +176,14 @@ test("viewport profile sets overload thresholds by screen width", () => {
   assert.equal(getViewportProfile(1200).overload, 12);
 });
 
-test("rank and accuracy helpers are stable", () => {
+test("rank and hit rate helpers are stable", () => {
   assert.equal(getRank(0), "Cadet");
   assert.equal(getRank(180), "Commander");
   assert.equal(getRankProgress(20), 50);
-  assert.equal(getAccuracy(0, 0), 100);
-  assert.equal(getAccuracy(3, 4), 75);
+  assert.equal(getHitRate(0, 0), 100);
+  assert.equal(getHitRate(3, 4), 75);
+  assert.equal(getHitRate(1, 2), 50);
+  assert.equal(getHitRate(5, 4), 100);
 });
 
 test("voice input keeps natural multi-digit answers together", () => {

@@ -92,6 +92,7 @@ function createState() {
     bestStreak: 0,
     clears: 0,
     attempts: 0,
+    correctAttempts: 0,
     saves: 0,
     lastCombo: 0,
     lastSpawn: -Infinity,

@@ -5,9 +5,9 @@ import {
   createPerformanceProfile,
   extractSpokenAnswers,
   generateAdditionProblem,
-  getAccuracy,
   getDifficulty,
   getFeedback,
+  getHitRate,
   getMatchingSpokenAnswers,
   getMissionProgress,
   getRank,
@@ -15,7 +15,7 @@ import {
   getShipSize,
   getViewportProfile,
   updatePerformanceProfile
-} from "./gameLogic.js?v=mobile-ui-27";
+} from "./gameLogic.js?v=mobile-ui-28";
 
 const STORAGE_KEY = "mathx.localBests.v1";
 const SOUND_STORAGE_KEY = "mathx.soundEnabled.v1";
@@ -40,7 +40,7 @@ const elements = {
   best: document.querySelector("#bestValue"),
   rank: document.querySelector("#rankLabel"),
   active: document.querySelector("#activeValue"),
-  accuracy: document.querySelector("#accuracyValue"),
+  hitRate: document.querySelector("#hitRateValue"),
   rankMeter: document.querySelector("#rankMeter"),
   missionText: document.querySelector("#missionText"),
   missionProgress: document.querySelector("#missionProgress"),
@@ -59,7 +59,7 @@ const elements = {
   endTitle: document.querySelector("#endTitle"),
   endScore: document.querySelector("#endScore"),
   endStreak: document.querySelector("#endStreak"),
-  endAccuracy: document.querySelector("#endAccuracy"),
+  endHitRate: document.querySelector("#endHitRate"),
   clearButton: document.querySelector("#clearButton"),
   submitButton: document.querySelector("#submitButton")
 };
@@ -184,7 +184,7 @@ function summarizeTuningSession(session = tuningSession) {
     attempts: attempts.length,
     correct: correct.length,
     wrong,
-    accuracy: attempts.length > 0 ? Math.round((correct.length / attempts.length) * 100) : 100,
+    hitRate: attempts.length > 0 ? Math.round((correct.length / attempts.length) * 100) : 100,
     averageReactionMs,
     finalScore: attempts.at(-1)?.scoreAfter ?? 0,
     finalSkill: attempts.at(-1)?.performanceAfter?.skill ?? 0
@@ -408,6 +408,7 @@ function createInitialState() {
     bestStreak: 0,
     clears: 0,
     attempts: 0,
+    correctAttempts: 0,
     saves: 0,
     lastCombo: 0,
     performance: createPerformanceProfile(),
@@ -419,18 +420,23 @@ function createInitialState() {
 
 function loadBests() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? { score: 0, streak: 0, accuracy: 0 };
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? {};
+    return {
+      score: stored.score ?? 0,
+      streak: stored.streak ?? 0,
+      hitRate: stored.hitRate ?? stored.accuracy ?? 0
+    };
   } catch {
-    return { score: 0, streak: 0, accuracy: 0 };
+    return { score: 0, streak: 0, hitRate: 0 };
   }
 }
 
 function saveBests() {
-  const accuracy = getAccuracy(state.clears, state.attempts);
+  const hitRate = getHitRate(state.correctAttempts, state.attempts);
   bests = {
     score: Math.max(bests.score, state.score),
     streak: Math.max(bests.streak, state.bestStreak),
-    accuracy: Math.max(bests.accuracy, accuracy)
+    hitRate: Math.max(bests.hitRate, hitRate)
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(bests));
 }
@@ -492,7 +498,7 @@ function endGame(reason = "overload") {
   elements.endTitle.textContent = reason === "giant" ? "That ship filled the sky." : "The sky got crowded.";
   elements.endScore.textContent = String(state.score);
   elements.endStreak.textContent = String(state.bestStreak);
-  elements.endAccuracy.textContent = `${getAccuracy(state.clears, state.attempts)}%`;
+  elements.endHitRate.textContent = `${getHitRate(state.correctAttempts, state.attempts)}%`;
   elements.gameOverOverlay.classList.remove("hidden");
   updateHud();
   trackAnalyticsEvent("Game Over", {
@@ -501,6 +507,8 @@ function endGame(reason = "overload") {
     score: state.score,
     clears: state.clears,
     attempts: state.attempts,
+    correctAttempts: state.correctAttempts,
+    hitRate: getHitRate(state.correctAttempts, state.attempts),
     streak: state.bestStreak
   });
 }
@@ -1292,7 +1300,7 @@ function updateHud() {
   elements.best.textContent = String(Math.max(bests.score, state.score));
   elements.rank.textContent = getRank(state.score);
   elements.active.textContent = String(activeShips.length);
-  elements.accuracy.textContent = `${getAccuracy(state.clears, state.attempts)}%`;
+  elements.hitRate.textContent = `${getHitRate(state.correctAttempts, state.attempts)}%`;
   elements.rankMeter.style.width = `${getRankProgress(state.score)}%`;
   elements.missionText.textContent = state.mission.text;
   elements.missionProgress.textContent = `${missionProgress}/${state.mission.target}`;

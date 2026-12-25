@@ -25,7 +25,7 @@ Play it here: https://hiteshbedre.github.io/mathx/
 ## V1 Features
 
 - Responsive arcade layout for desktop and mobile.
-- Score, streak, rank, accuracy, and mission progress.
+- Score, streak, rank, hit rate, and mission progress.
 - Adaptive difficulty based on score, streak, clears, time, reaction speed, correct hits, and misses.
 - Mobile-first play controls with a phone-style keypad.
 - Desktop-focused controls without an on-screen keypad.
@@ -52,7 +52,7 @@ Run age-profile playtest agents:
 npm run playtest
 ```
 
-The playtest simulates 7, 10, and 15 year old player profiles with different reaction speeds, accuracy, number comfort, and pressure sensitivity.
+The playtest simulates 7, 10, and 15 year old player profiles with different reaction speeds, answer accuracy, number comfort, and pressure sensitivity.
 
 ## Tech
 
